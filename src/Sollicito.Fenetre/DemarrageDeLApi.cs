@@ -9,8 +9,8 @@ namespace Sollicito.Fenetre;
 /// <summary>
 /// Le démarrage de l'API, avant la fenêtre. Quand la base est abîmée et ne s'ouvre plus (#96, ADR-0024), Sollicito cherche
 /// la copie la plus récente qui se vérifie, et demande à l'utilisateur s'il la restaure : sur son oui, la base se remplace,
-/// et l'API redémarre une seule fois ; sinon, rien ne change. Quand la base a disparu alors que des copies sont là
-/// (ADR-0025), il demande de même s'il restaure la plus récente ou s'il ouvre une base vide.
+/// et l'API redémarre une seule fois ; sinon, rien ne change. Quand la base a disparu (ADR-0025), il demande de même
+/// s'il restaure la copie, s'il y en a une, ou s'il ouvre une base vide.
 /// </summary>
 internal static class DemarrageDeLApi
 {
@@ -97,29 +97,30 @@ internal static class DemarrageDeLApi
     private static (Suite Suite, string? Message) Proposer(RestaurationDeLaBase restauration, IConfirmationDeLaRestauration confirmation, EtatDeLaBase etat)
     {
         var recherche = Attendre(() => restauration.ChercherUneCopieAsync(etat, CancellationToken.None));
-        if (recherche.Demande is not { } demande)
+        var demande = recherche.Demande;
+        if (etat == EtatDeLaBase.Absente)
         {
-            // Une base disparue sans aucune copie utilisable s'ouvre vide, comme à une première installation : s'arrêter
-            // interdirait Sollicito pour toujours. Une copie qui n'a pas pu se lire, elle, se réessaie au lancement suivant.
-            if (etat == EtatDeLaBase.Absente && !recherche.CopiesNonLues)
+            // Sans copie à restaurer, la question se pose quand même : ni silence, ni blocage. Il n'y a plus de base à sauver, et
+            // s'arrêter là, comme devant une base abîmée, interdirait Sollicito pour toujours à qui a perdu ses copies.
+            var question = demande is null
+                ? TextesDeLaRestauration.QuestionSansCopie(recherche.CopiesNonLues, recherche.DossierChoisiIllisible)
+                : TextesDeLaRestauration.QuestionSansBase(demande, TimeZoneInfo.Local, recherche.CopiesNonLues, recherche.DossierChoisiIllisible);
+            var reponse = confirmation.DemanderSansBase(question, avecUneCopie: demande is not null);
+            if (reponse == ReponseSansBase.OuvrirUneBaseVide)
             {
                 return (Suite.OuvrirUneBaseVide, null);
             }
 
+            if (reponse == ReponseSansBase.Fermer || demande is null)
+            {
+                return (Suite.Arreter, null);
+            }
+        }
+        else if (demande is null)
+        {
             return (Suite.Arreter, MessagesDuLancement.AvecLeDossierChoisi(
                 recherche.CopiesNonLues ? MessagesDuLancement.RestaurationImpossible : MessagesDuLancement.AucuneCopieUtilisable,
                 recherche.DossierChoisiIllisible));
-        }
-
-        if (etat == EtatDeLaBase.Absente)
-        {
-            switch (confirmation.DemanderSansBase(TextesDeLaRestauration.QuestionSansBase(demande, TimeZoneInfo.Local, recherche.CopiesNonLues, recherche.DossierChoisiIllisible)))
-            {
-                case ReponseSansBase.OuvrirUneBaseVide:
-                    return (Suite.OuvrirUneBaseVide, null);
-                case ReponseSansBase.Fermer:
-                    return (Suite.Arreter, null);
-            }
         }
         else if (!confirmation.Confirmer(null, TextesDeLaRestauration.QuestionDuLancement(demande, TimeZoneInfo.Local, recherche.CopiesNonLues, recherche.DossierChoisiIllisible)))
         {

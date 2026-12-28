@@ -150,6 +150,18 @@ public sealed class RestaurationDansLaFenetreTests
         Assert.Equal(("Restaurer", "Ouvrir une base vide"), (TextesDeLaRestauration.BoutonRestaurer, TextesDeLaRestauration.BoutonBaseVide));
     }
 
+    [Theory]
+    [InlineData(false, true, "Le fichier de votre base n'est plus là, et le dossier que vous avez choisi pour vos sauvegardes n'a pas pu être lu. Rebranchez son support, puis relancez Sollicito. Sinon, il s'ouvre avec une base vide.")]
+    // Le dossier choisi passe d'abord : c'est là que la copie la plus récente se trouve peut-être.
+    [InlineData(true, true, "Le fichier de votre base n'est plus là, et le dossier que vous avez choisi pour vos sauvegardes n'a pas pu être lu. Rebranchez son support, puis relancez Sollicito. Sinon, il s'ouvre avec une base vide.")]
+    [InlineData(true, false, "Le fichier de votre base n'est plus là, et vos sauvegardes n'ont pas pu être lues. Pour réessayer, fermez Sollicito, puis relancez-le. Sinon, il s'ouvre avec une base vide : vos copies restent.")]
+    [InlineData(false, false, "Le fichier de votre base n'est plus là, et Sollicito n'a trouvé aucune sauvegarde utilisable. Il peut s'ouvrir avec une base vide : vos copies restent.")]
+    public void La_question_d_une_base_disparue_sans_copie_dit_pourquoi_et_ce_qui_reste(bool copiesNonLues, bool dossierChoisiIllisible, string texte)
+    {
+        Assert.Equal(new QuestionDeRestauration("Votre base a disparu", texte), TextesDeLaRestauration.QuestionSansCopie(copiesNonLues, dossierChoisiIllisible));
+        Assert.Equal("Fermer Sollicito", TextesDeLaRestauration.BoutonFermer);
+    }
+
     [Fact]
     public void La_date_s_ecrit_en_francais_a_l_heure_du_poste_premier_du_mois_compris()
     {

@@ -677,28 +677,11 @@ public sealed class DemarrageDeLApiTests : IDisposable
         Assert.Single(Directory.EnumerateFiles(ParDefaut));
     }
 
-    [Theory]
-    [InlineData("autre poste")]
-    [InlineData("abimee")]
-    [InlineData("etrangere")]
-    public async Task Une_base_disparue_sans_copie_utilisable_s_ouvre_vide_sans_question(string copie)
+    [Fact]
+    public async Task Une_base_disparue_sans_copie_de_cette_installation_ni_dossier_choisi_s_ouvre_vide_sans_question()
     {
         FaireDisparaitre();
-        File.Delete(Path.Combine(ParDefaut, DuJour(20)));
-        PoserLaCopie(
-            copie == "autre poste" ? NomsDesCopies.DuJour(NomsDesCopies.Installation("AUTRE-POSTE", Donnees), new DateOnly(2026, 12, 25)) : DuJour(21),
-            EcriteLe,
-            fichier =>
-            {
-                if (copie == "abimee")
-                {
-                    Ecraser(fichier, 0, TailleDePage);
-                }
-                else if (copie == "etrangere")
-                {
-                    Modifier(fichier, "CREATE TABLE Notes (Id INTEGER PRIMARY KEY)");
-                }
-            });
+        File.Move(Path.Combine(ParDefaut, DuJour(20)), Path.Combine(ParDefaut, NomsDesCopies.DuJour(NomsDesCopies.Installation("AUTRE-POSTE", Donnees), new DateOnly(2026, 12, 25))));
 
         var api = Demarrer();
 
@@ -712,36 +695,89 @@ public sealed class DemarrageDeLApiTests : IDisposable
         SansReste();
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Une_copie_sans_donnee_ne_se_propose_pas_a_la_place_d_une_base_disparue(bool unePleineAussi)
+    /// <summary>Ce qui empêche toute copie de rendre une base disparue.</summary>
+    public enum SansCopie
     {
-        // Une réinstallation : la copie vide du premier lancement est plus récente que la copie pleine de la veille.
+        Abimee,
+        Etrangere,
+        SansDonnee,
+        NonLue,
+        DossierDebranche,
+        DossierDebrancheEtCopieAbimee,
+        DossierDebrancheEtCopieNonLue,
+    }
+
+    [Theory]
+    [InlineData(SansCopie.Abimee, false)]
+    [InlineData(SansCopie.Etrangere, false)]
+    [InlineData(SansCopie.SansDonnee, false)]
+    [InlineData(SansCopie.NonLue, false)]
+    [InlineData(SansCopie.DossierDebranche, true)]
+    [InlineData(SansCopie.DossierDebrancheEtCopieAbimee, true)]
+    [InlineData(SansCopie.DossierDebrancheEtCopieNonLue, true)]
+    public async Task Une_base_disparue_qu_aucune_copie_ne_peut_rendre_se_demande_sans_proposer_de_restaurer(SansCopie cas, bool dossierChoisiIllisible)
+    {
         FaireDisparaitre();
-        if (!unePleineAussi)
+        var copie = Path.Combine(ParDefaut, DuJour(20));
+        switch (cas)
         {
-            File.Delete(Path.Combine(ParDefaut, DuJour(20)));
+            case SansCopie.Etrangere:
+                Modifier(copie, "CREATE TABLE Notes (Id INTEGER PRIMARY KEY)");
+                break;
+            case SansCopie.SansDonnee:
+                Modifier(copie, "DELETE FROM Candidatures; DELETE FROM Entreprises");
+                break;
+            case SansCopie.NonLue:
+            case SansCopie.DossierDebrancheEtCopieNonLue:
+                _etapes.Panne = EtapeDeLaRestauration.CopieDeTravailEcrite;
+                break;
+            case SansCopie.DossierDebranche:
+                File.Delete(copie);
+                break;
+            default:
+                Ecraser(copie, 0, TailleDePage);
+                break;
         }
 
-        PoserLaCopie(DuJour(22), EcriteLe.AddDays(1), copie => Modifier(copie, "DELETE FROM Candidatures; DELETE FROM Entreprises"));
+        if (dossierChoisiIllisible)
+        {
+            ChoisirLeDossier(Path.Combine(_racine, "Cle debranchee"));
+        }
 
+        var avant = Empreintes();
+
+        // Fermée, la question ne crée rien, et revient.
+        Assert.Null(Demarrer());
+        Assert.Null(Demarrer());
+        Assert.Equal(Enumerable.Repeat(TextesDeLaRestauration.QuestionSansCopie(copiesNonLues: cas is SansCopie.NonLue or SansCopie.DossierDebrancheEtCopieNonLue, dossierChoisiIllisible), 2), _dialogue.Questions);
+        Assert.Equal([false, false], _dialogue.AvecUneCopie);
+        Assert.Equal(avant, Empreintes());
+        Assert.Empty(_messages);
+
+        // « Ouvrir une base vide » s'ouvre, et les copies restent.
+        _dialogue.ReponseSansBase = ReponseSansBase.OuvrirUneBaseVide;
         var api = Demarrer();
-
-        if (unePleineAussi)
-        {
-            Assert.Null(api);
-            Assert.Equal(
-                TextesDeLaRestauration.QuestionSansBase(LaDemande, TimeZoneInfo.Local, copiePlusRecenteNonLue: false, dossierChoisiIllisible: false),
-                Assert.Single(_dialogue.Questions));
-            return;
-        }
-
-        // Rien à rendre : une base vide s'ouvre, comme à une première installation.
         Assert.NotNull(api);
         await api.StopAsync(TestContext.Current.CancellationToken);
         await api.DisposeAsync();
-        Assert.Empty(_dialogue.Questions);
+        Assert.Empty(Lire(Fichier, "SELECT Poste FROM Candidatures"));
+        Assert.All(avant.Where(fichier => fichier.Key.StartsWith("Sauvegardes", StringComparison.Ordinal)), fichier => Assert.Equal(fichier.Value, Empreintes()[fichier.Key]));
+        RienNeFuit(BaseDisparueAuJournal);
+    }
+
+    [Fact]
+    public void Une_copie_sans_donnee_ne_se_propose_pas_a_la_place_d_une_copie_pleine_plus_ancienne()
+    {
+        // Une réinstallation : la copie vide du premier lancement est plus récente que la copie pleine de la veille.
+        FaireDisparaitre();
+        PoserLaCopie(DuJour(22), EcriteLe.AddDays(1), copie => Modifier(copie, "DELETE FROM Candidatures; DELETE FROM Entreprises"));
+
+        Assert.Null(Demarrer());
+
+        Assert.Equal(
+            TextesDeLaRestauration.QuestionSansBase(LaDemande, TimeZoneInfo.Local, copiePlusRecenteNonLue: false, dossierChoisiIllisible: false),
+            Assert.Single(_dialogue.Questions));
+        Assert.Equal([true], _dialogue.AvecUneCopie);
     }
 
     [Fact]
@@ -761,20 +797,6 @@ public sealed class DemarrageDeLApiTests : IDisposable
             TextesDeLaRestauration.QuestionSansBase(LaDemande, TimeZoneInfo.Local, copiePlusRecenteNonLue: true, dossierChoisiIllisible: true),
             Assert.Single(_dialogue.Questions));
         Assert.False(File.Exists(Fichier));
-    }
-
-    [Fact]
-    public void Une_base_disparue_dont_aucune_copie_n_a_pu_se_lire_ne_s_ouvre_pas_vide()
-    {
-        FaireDisparaitre();
-        var avant = Empreintes();
-        _etapes.Panne = EtapeDeLaRestauration.CopieDeTravailEcrite;
-
-        Assert.Null(Demarrer());
-
-        Assert.Empty(_dialogue.Questions);
-        Assert.Equal([MessagesDuLancement.RestaurationImpossible], _messages);
-        Assert.Equal(avant, Empreintes());
     }
 
     [Theory]
@@ -1102,9 +1124,13 @@ public sealed class DemarrageDeLApiTests : IDisposable
         /// <summary>La réponse à la question d'une base disparue : le dialogue fermé, par défaut.</summary>
         public ReponseSansBase ReponseSansBase { get; set; }
 
-        public ReponseSansBase DemanderSansBase(QuestionDeRestauration question)
+        /// <summary>Pour chaque question d'une base disparue, si elle proposait une copie à restaurer.</summary>
+        public List<bool> AvecUneCopie { get; } = [];
+
+        public ReponseSansBase DemanderSansBase(QuestionDeRestauration question, bool avecUneCopie)
         {
             Questions.Add(question);
+            AvecUneCopie.Add(avecUneCopie);
             PendantLaQuestion = Regarder?.Invoke();
             return ReponseSansBase;
         }

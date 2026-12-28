@@ -19,8 +19,8 @@ namespace Sollicito.Api.Donnees;
 /// <item>Sans migration en attente, rien n'est copié.</item>
 /// </list>
 /// Un échec sur une base abîmée lève <see cref="BaseAbimee"/> : la fenêtre propose alors de restaurer une copie (#96).
-/// Une base disparue, dont des copies sont gardées, lève <see cref="BaseDisparue"/> si la fenêtre l'a demandé
-/// (<see cref="SignalDUneBaseDisparue"/>, ADR-0025), avant que rien ne soit créé.
+/// Une base disparue, dont des copies sont gardées ou dont le dossier choisi ne se lit pas, lève <see cref="BaseDisparue"/> si
+/// la fenêtre l'a demandé (<see cref="SignalDUneBaseDisparue"/>, ADR-0025), avant que rien ne soit créé.
 /// L'échec arrête le lancement, sans que son message ne cite un chemin, ni que l'erreur relancée ne garde celle
 /// d'origine, que l'hôte écrirait en entier (#80, point 1). Le verrou du dossier se rend à l'arrêt de l'API.
 /// </summary>
@@ -50,7 +50,7 @@ internal sealed partial class PreparationDeLaBase(
             var baseDeDonnees = portee.ServiceProvider.GetRequiredService<BaseDeSollicito>().Database;
             if (!File.Exists(dossier.Fichier))
             {
-                if (signal.Actif && (await sauvegardes.CopiesAProposerAuLancementAsync(cancellationToken)).Copies.Count > 0)
+                if (signal.Actif && await sauvegardes.CopiesAProposerAuLancementAsync(cancellationToken) is { Copies.Count: > 0 } or { DossierChoisiIllisible: true })
                 {
                     throw new BaseDisparue();
                 }
@@ -182,7 +182,7 @@ internal sealed partial class PreparationDeLaBase(
     [LoggerMessage(EventId = 17, Level = LogLevel.Error, Message = "La base de données est abîmée : le lancement s'arrête sur elle.")]
     private static partial void BaseDeDonneesAbimee(ILogger journal);
 
-    [LoggerMessage(EventId = 18, Level = LogLevel.Error, Message = "La base de données a disparu, et des copies d'elle sont gardées : le lancement s'arrête avant d'en créer une vide.")]
+    [LoggerMessage(EventId = 18, Level = LogLevel.Error, Message = "La base de données a disparu : le lancement s'arrête avant d'en créer une vide.")]
     private static partial void BaseDeDonneesDisparue(ILogger journal);
 
     [LoggerMessage(EventId = 16, Level = LogLevel.Warning, Message = "Restes d'un arrêt brutal retirés du dossier de données : {Restes} reste(s).")]

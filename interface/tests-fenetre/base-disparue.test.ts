@@ -252,6 +252,35 @@ test("la question fermée, Sollicito se ferme sans rien créer, et le lancement 
   }
 });
 
+test("le dossier choisi débranché et aucune copie sur le disque, la question se pose sans rien créer, et « base vide » ouvre la fenêtre", async () => {
+  await rm(join(dossier, "Sauvegardes"), { recursive: true });
+  const reglages = join(dossier, "reglages.json");
+  await writeFile(reglages, JSON.stringify({ dossierDesSauvegardes: join(dossier, "cle-debranchee") }), "utf8");
+  try {
+    // « restaurer » n'est pas une réponse à cette question : elle vaut une fermeture.
+    await repondre("restaurer");
+    const { code, sortieDErreur } = await lancerSansFenetre(dossier).attendreLaFin();
+    expect(code).toBe(1);
+    expect(sortieDErreur).toBe("");
+    expect(await questions()).toEqual(["Votre base a disparu"]);
+    expect(await baseEtRestes()).toEqual(["sollicito.db-wal"]);
+    expect(existsSync(join(dossier, "Sauvegardes"))).toBe(false);
+
+    await repondre("base vide");
+    const fenetre = await lancerLaFenetre({ dossierDeDonnees: dossier });
+    try {
+      await fenetre.page.getByText(CONNECTEE).waitFor();
+      expect(await fenetre.fermer()).toBe(0);
+    } finally {
+      await fenetre.nettoyer();
+    }
+    expect(await questions()).toHaveLength(2);
+    expect(relire().postes).toEqual([]);
+  } finally {
+    await rm(reglages, { force: true });
+  }
+});
+
 // Ce que l'arrêt laisse : la base absente, et la question revient, ou la base entière. Les deux premières étapes passent dès
 // la recherche de la copie, avant la question. « PorteFermee » précède l'effacement du journal orphelin, « PendantLeRemplacement »
 // tombe entre lui et le renommage, « BaseRemplacee » juste après le renommage.

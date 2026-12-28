@@ -28,13 +28,17 @@ Si le dossier garde déjà une copie du jour de cette installation, de ce jour o
 
 ### Une base disparue pose la question, au lancement
 
-Quand le fichier de la base n'existe pas et qu'au moins une copie de cette installation est là, le lancement s'arrête avant de rien créer, et la recherche de l'ADR-0024 se mène avec ses règles : mêmes copies candidates, même vérification, mêmes phrases quand une copie plus récente ou le dossier choisi n'a pas pu se lire. Une règle s'y ajoute : une copie sans aucune donnée se passe, comme une copie abîmée. Elle ne rendrait rien, et, plus récente, elle cacherait celle qui porte le suivi : la copie du premier lancement d'une réinstallation, par exemple. Si une copie se vérifie, un dialogue de Windows donne sa date et demande :
+Quand le fichier de la base n'existe pas, et qu'au moins une copie de cette installation est là ou que le dossier choisi pour elles ne se lit pas, le lancement s'arrête avant de rien créer, et la recherche de l'ADR-0024 se mène avec ses règles : mêmes copies candidates, même vérification, mêmes phrases quand une copie plus récente ou le dossier choisi n'a pas pu se lire. Une règle s'y ajoute : une copie sans aucune donnée se passe, comme une copie abîmée. Elle ne rendrait rien, et, plus récente, elle cacherait celle qui porte le suivi : la copie du premier lancement d'une réinstallation, par exemple. Si une copie se vérifie, un dialogue de Windows donne sa date et demande :
 
 - **« Restaurer »**, par défaut : la copie devient la base, et la fenêtre s'ouvre dans le même lancement. Le bouton par défaut n'est pas « Annuler », comme devant une base abîmée : il n'y a rien à perdre à la place de la base.
 - **« Ouvrir une base vide »** : Sollicito crée la base comme à une première installation, et toutes les copies restent.
 - **Le dialogue fermé** : Sollicito s'arrête, sans message, code de sortie 1. Rien n'est créé, et la question revient au lancement suivant.
 
-Si aucune copie n'est là, ou si toutes sont sans donnée, abîmées, étrangères, plus récentes que l'exe ou d'une autre installation, Sollicito s'ouvre avec une base vide, sans question : s'arrêter là, comme devant une base abîmée, l'interdirait pour toujours. Si aucune ne se vérifie parce qu'une au moins n'a pas pu se lire (fichier tenu, place qui manque), il ne s'ouvre pas vide : il dit que la restauration n'a pas pu se faire, et le lancement suivant réessaie.
+**Si aucune copie ne peut la rendre**, la même question se pose, sans « Restaurer » : « Fermer Sollicito », par défaut, ou « Ouvrir une base vide ». Son texte dit pourquoi : le dossier choisi n'a pas pu se lire, et il faut rebrancher son support ; sinon, une copie au moins n'a pas pu se lire (fichier tenu, place qui manque), et relancer Sollicito la fait réessayer : la dire absente serait faux ; sinon, aucune sauvegarde n'est utilisable, qu'elles soient sans donnée, abîmées, étrangères ou plus récentes que l'exe. Fermer ne crée rien, et la question revient.
+
+Le critère « mêmes règles que #96 » se précise donc ici : la recherche, les copies candidates et les avertissements sont les mêmes, mais pas l'issue sans copie. Devant une base abîmée, Sollicito le dit et s'arrête, parce qu'il reste une base à sauver, qu'une base vide remplacerait. Quand elle a disparu, il n'y en a plus : s'arrêter sans autre choix interdirait Sollicito pour toujours à qui a perdu sa clé, et s'ouvrir sans rien dire cacherait la perte.
+
+**Une première installation**, sans copie ni dossier choisi, ne demande rien, comme un dossier qui ne garde que les copies d'autres postes.
 
 Seule la fenêtre demande cet arrêt : l'API lancée seule, qui n'a pas de dialogue, crée une base vide, et la première règle garde les copies.
 
@@ -66,17 +70,17 @@ La base sans donnée dont les copies restent telles quelles, la base disparue, p
 - **Garder la copie d'une base vide, un jour de plus, sans rotation** : ces copies vides deviendraient les plus récentes, et la rotation, reprise à la première donnée, chasserait les bonnes.
 - **Comparer la base à la copie en place, et ne garder que la mieux remplie** : il faudrait ouvrir les copies sur leur support, et une base qui a perdu une partie de ses données légitimement ne se sauvegarderait plus.
 - **Garder les journaux orphelins à part** : sans leur base, ils ne se relisent pas ; SQLite les efface déjà quand Sollicito crée une base.
-- **S'arrêter quand le dossier choisi est débranché et qu'aucune copie n'est sur le disque** : une clé perdue interdirait Sollicito. Il s'ouvre, l'alerte dit que le dossier manque, et les copies de la clé ne changent pas à son retour.
+- **S'arrêter sur un message, ou s'ouvrir vide sans question, quand aucune copie ne peut rendre la base** : le premier interdit Sollicito à qui a perdu ses copies, le second cache la perte.
 
 ## Conséquences
 
 - **Positives** : une base disparue ne vide plus aucune sauvegarde ; l'utilisateur l'apprend au lancement, et retrouve ses données d'un clic ; un dossier choisi de nouveau après une réinstallation garde ses copies.
 - **Négatives** :
   - la protection s'arrête à la première donnée : après « Ouvrir une base vide », une seule saisie suffit pour que la copie du jour se refasse, et remplace celle du même jour. Celles des autres jours restent, dans la limite de la rotation ;
-  - si le dossier choisi est débranché et qu'aucune copie n'est sur le disque, Sollicito s'ouvre vide sans question ; l'alerte du tableau de bord dit que le dossier est introuvable ;
   - un fichier de base présent mais de zéro octet n'est pas une base disparue : le lancement le remplit comme une base à mettre à jour, sans question. Ses copies du jour restent, par la première règle, mais la copie d'avant de la dernière mise à jour, si elle est là, se refait vide (essai du 2026-12-28 ; c'était déjà le cas avant cette décision, et reste à traiter à part) ;
   - une base sans donnée écrit et efface, chaque heure, une copie provisoire dans son dossier, tant que la copie du jour manque ;
-  - quand aucune copie n'a pu se lire, ou que la restauration échoue, le message repris de l'ADR-0024 dit que « votre base n'a pas changé », alors qu'elle a disparu ;
+  - si le réglage du dossier ne se lit pas, la question parle d'un dossier choisi, même à qui n'en a jamais choisi, comme dans l'ADR-0024 ;
+  - quand la restauration échoue, le message repris de l'ADR-0024 dit que « votre base n'a pas changé », alors qu'elle a disparu ;
   - les phrases reprises de l'ADR-0024 disent « annulez » dans un dialogue qui n'a pas de bouton « Annuler » : on le ferme.
 
 ## À vérifier

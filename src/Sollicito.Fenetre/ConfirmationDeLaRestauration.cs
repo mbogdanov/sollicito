@@ -22,16 +22,16 @@ internal interface IConfirmationDeLaRestauration
     bool Confirmer(IWin32Window? proprietaire, QuestionDeRestauration question);
 
     /// <summary>
-    /// La réponse à la question d'une base disparue, au lancement, sans fenêtre propriétaire (ADR-0025). Fermer le dialogue ne
-    /// vaut aucun des deux boutons.
+    /// La réponse à la question d'une base disparue, au lancement, sans fenêtre propriétaire (ADR-0025). Sans copie à
+    /// restaurer, <paramref name="avecUneCopie"/> est faux, et le premier bouton ferme Sollicito, comme la croix.
     /// </summary>
-    ReponseSansBase DemanderSansBase(QuestionDeRestauration question);
+    ReponseSansBase DemanderSansBase(QuestionDeRestauration question, bool avecUneCopie);
 }
 
 /// <summary>Ce que l'utilisateur répond quand sa base a disparu (ADR-0025).</summary>
 internal enum ReponseSansBase
 {
-    /// <summary>Le dialogue fermé : Sollicito se ferme, sans rien créer.</summary>
+    /// <summary>« Fermer Sollicito », ou le dialogue fermé : rien ne se crée.</summary>
     Fermer,
 
     /// <summary>« Restaurer » : la base se refait à partir de la copie.</summary>
@@ -52,6 +52,9 @@ internal static class TextesDeLaRestauration
 
     /// <summary>Le bouton qui ouvre une base vide, quand la base a disparu (ADR-0025).</summary>
     public const string BoutonBaseVide = "Ouvrir une base vide";
+
+    /// <summary>Le bouton qui ferme Sollicito, quand la base a disparu et qu'aucune copie ne peut la rendre (ADR-0025).</summary>
+    public const string BoutonFermer = "Fermer Sollicito";
 
     private const string PerteDUneBaseSaine =
         "Votre base sera remplacée par cette copie : tout ce que vous avez saisi ou modifié depuis sera perdu. Sollicito "
@@ -121,6 +124,21 @@ internal static class TextesDeLaRestauration
             AvecCeQuiNeSEstPasLu(PerteSansBase, copiePlusRecenteNonLue, dossierChoisiIllisible));
     }
 
+    /// <summary>
+    /// La question d'une base disparue qu'aucune copie ne peut rendre (ADR-0025) : le dossier choisi ne s'est pas lu, sinon une
+    /// copie au moins ne s'est pas lue, sinon aucune n'est utilisable. Dire absente une copie qui n'a pas pu se lire serait faux.
+    /// </summary>
+    public static QuestionDeRestauration QuestionSansCopie(bool copiesNonLues, bool dossierChoisiIllisible) => new(
+        "Votre base a disparu",
+        dossierChoisiIllisible
+            ? "Le fichier de votre base n'est plus là, et le dossier que vous avez choisi pour vos sauvegardes n'a pas pu être lu. "
+                + "Rebranchez son support, puis relancez Sollicito. Sinon, il s'ouvre avec une base vide."
+            : copiesNonLues
+            ? "Le fichier de votre base n'est plus là, et vos sauvegardes n'ont pas pu être lues. Pour réessayer, fermez Sollicito, "
+                + "puis relancez-le. Sinon, il s'ouvre avec une base vide : vos copies restent."
+            : "Le fichier de votre base n'est plus là, et Sollicito n'a trouvé aucune sauvegarde utilisable. Il peut s'ouvrir avec "
+                + "une base vide : vos copies restent.");
+
     private static string AvecCeQuiNeSEstPasLu(string texte, bool copiePlusRecenteNonLue, bool dossierChoisiIllisible)
     {
         if (copiePlusRecenteNonLue)
@@ -146,7 +164,7 @@ internal static class TextesDeLaRestauration
 
 /// <summary>
 /// Le dialogue de Windows de la version publiée : « Restaurer » ou « Annuler », ce dernier par défaut ; quand la base a
-/// disparu, « Restaurer », par défaut, ou « Ouvrir une base vide ».
+/// disparu, « Restaurer », ou « Fermer Sollicito » si aucune copie ne peut la rendre, par défaut, et « Ouvrir une base vide ».
 /// </summary>
 internal sealed class ConfirmationParLeDialogue : IConfirmationDeLaRestauration
 {
@@ -169,11 +187,11 @@ internal sealed class ConfirmationParLeDialogue : IConfirmationDeLaRestauration
         return (proprietaire is null ? TaskDialog.ShowDialog(page) : TaskDialog.ShowDialog(proprietaire, page)) == restaurer;
     }
 
-    public ReponseSansBase DemanderSansBase(QuestionDeRestauration question)
+    public ReponseSansBase DemanderSansBase(QuestionDeRestauration question, bool avecUneCopie)
     {
         ArgumentNullException.ThrowIfNull(question);
 
-        var restaurer = new TaskDialogButton(TextesDeLaRestauration.BoutonRestaurer);
+        var premier = new TaskDialogButton(avecUneCopie ? TextesDeLaRestauration.BoutonRestaurer : TextesDeLaRestauration.BoutonFermer);
         var baseVide = new TaskDialogButton(TextesDeLaRestauration.BoutonBaseVide);
         // Fermé par la croix ou par Échap, il rend le bouton « Annuler » de Windows, qu'il ne montre pas.
         var reponse = TaskDialog.ShowDialog(new TaskDialogPage
@@ -182,12 +200,12 @@ internal sealed class ConfirmationParLeDialogue : IConfirmationDeLaRestauration
             Heading = question.Titre,
             Text = question.Texte,
             Icon = TaskDialogIcon.Warning,
-            Buttons = { restaurer, baseVide },
-            DefaultButton = restaurer,
+            Buttons = { premier, baseVide },
+            DefaultButton = premier,
             AllowCancel = true,
         });
-        return reponse == restaurer ? ReponseSansBase.Restaurer
-            : reponse == baseVide ? ReponseSansBase.OuvrirUneBaseVide
+        return reponse == baseVide ? ReponseSansBase.OuvrirUneBaseVide
+            : reponse == premier && avecUneCopie ? ReponseSansBase.Restaurer
             : ReponseSansBase.Fermer;
     }
 }

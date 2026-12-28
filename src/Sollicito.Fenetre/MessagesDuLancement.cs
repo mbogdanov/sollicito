@@ -37,7 +37,7 @@ internal static class MessagesDuLancement
     /// <summary>Vrai si le lancement a échoué sur une base abîmée, dont une copie peut se restaurer (#96).</summary>
     public static bool EstUneBaseAbimee(Exception erreur) => Chaine(erreur).OfType<BaseAbimee>().Any();
 
-    /// <summary>Vrai si le lancement s'est arrêté sur une base disparue, dont des copies sont gardées (ADR-0025).</summary>
+    /// <summary>Vrai si le lancement s'est arrêté sur une base disparue (ADR-0025).</summary>
     public static bool EstUneBaseDisparue(Exception erreur) => Chaine(erreur).OfType<BaseDisparue>().Any();
 
     /// <summary>
