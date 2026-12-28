@@ -76,6 +76,7 @@ La base sans donnée dont les copies restent telles quelles, la base disparue, p
   - si le dossier choisi est débranché et qu'aucune copie n'est sur le disque, Sollicito s'ouvre vide sans question ; l'alerte du tableau de bord dit que le dossier est introuvable ;
   - un fichier de base présent mais de zéro octet n'est pas une base disparue : le lancement le remplit comme une base à mettre à jour, sans question. Ses copies du jour restent, par la première règle, mais la copie d'avant de la dernière mise à jour, si elle est là, se refait vide (essai du 2026-12-28 ; c'était déjà le cas avant cette décision, et reste à traiter à part) ;
   - une base sans donnée écrit et efface, chaque heure, une copie provisoire dans son dossier, tant que la copie du jour manque ;
+  - quand aucune copie n'a pu se lire, ou que la restauration échoue, le message repris de l'ADR-0024 dit que « votre base n'a pas changé », alors qu'elle a disparu ;
   - les phrases reprises de l'ADR-0024 disent « annulez » dans un dialogue qui n'a pas de bouton « Annuler » : on le ferme.
 
 ## À vérifier

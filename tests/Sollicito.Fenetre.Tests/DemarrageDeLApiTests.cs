@@ -655,6 +655,7 @@ public sealed class DemarrageDeLApiTests : IDisposable
         // La base existe : la question ne revient pas.
         api = Demarrer();
         Assert.NotNull(api);
+        await api.StopAsync(TestContext.Current.CancellationToken);
         await api.DisposeAsync();
         Assert.Single(_dialogue.Questions);
         RienNeFuit(BaseDisparueAuJournal);
@@ -702,6 +703,8 @@ public sealed class DemarrageDeLApiTests : IDisposable
         var api = Demarrer();
 
         Assert.NotNull(api);
+        // Arrêtée, et non seulement libérée : la copie du lancement, en arrière-plan, a fini et n'a rien laissé.
+        await api.StopAsync(TestContext.Current.CancellationToken);
         await api.DisposeAsync();
         Assert.Empty(_dialogue.Questions);
         Assert.Empty(_messages);
@@ -736,6 +739,7 @@ public sealed class DemarrageDeLApiTests : IDisposable
 
         // Rien à rendre : une base vide s'ouvre, comme à une première installation.
         Assert.NotNull(api);
+        await api.StopAsync(TestContext.Current.CancellationToken);
         await api.DisposeAsync();
         Assert.Empty(_dialogue.Questions);
     }
