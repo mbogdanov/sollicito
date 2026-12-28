@@ -348,8 +348,8 @@ public sealed partial class SauvegardesDeLaBase
             StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Les copies que Sollicito peut proposer quand sa base ne s'ouvre plus (#96, ADR-0024), de la plus récente à la plus
-    /// ancienne, relues sur le disque sans rien écrire ni copier ; et si le dossier choisi, ou le réglage qui le nomme, n'a
+    /// Les copies que Sollicito peut proposer quand sa base ne s'ouvre plus (#96, ADR-0024) ou a disparu (ADR-0025), de la
+    /// plus récente à la plus ancienne, relues sur le disque sans rien écrire ni copier ; et si le dossier choisi, ou le réglage qui le nomme, n'a
     /// pas pu se lire. Seulement les copies de cette installation : sur un dossier partagé, la plus récente peut être celle
     /// d'un autre poste. Une copie d'avant ne dit pas son installation dans son nom : seules comptent celles du dossier par
     /// défaut, où cette installation écrit les siennes.

@@ -133,6 +133,23 @@ public sealed class RestaurationDansLaFenetreTests
             question.Texte);
     }
 
+    // Les textes d'une base disparue (ADR-0025), écrits ici en entier.
+    [Theory]
+    [InlineData(false, false, "")]
+    [InlineData(true, false, "\n\nUne copie plus récente n'a pas pu être lue. Pour réessayer, annulez, puis relancez Sollicito.")]
+    [InlineData(false, true, "\n\nLe dossier que vous avez choisi pour vos sauvegardes n'a pas pu être lu : une copie plus récente s'y trouve peut-être. Pour l'utiliser, annulez, rebranchez son support, puis relancez Sollicito.")]
+    public void La_question_d_une_base_disparue_dit_la_date_ce_qui_est_perdu_et_ce_qui_reste(bool copiePlusRecenteNonLue, bool dossierChoisiIllisible, string ajout)
+    {
+        var question = TextesDeLaRestauration.QuestionSansBase(Demande(SorteDeCopie.DuJour, EtatDeLaBase.Absente), Bruxelles, copiePlusRecenteNonLue, dossierChoisiIllisible);
+
+        Assert.Equal("Votre base a disparu. Restaurer la copie du 18 novembre 2026 à 21:04 ?", question.Titre);
+        Assert.Equal(
+            "Le fichier de votre base n'est plus là. Sollicito peut la refaire à partir de cette copie, la plus récente qui soit utilisable : ce que vous avez saisi ou modifié depuis est perdu. Sinon, il s'ouvre avec une base vide, et vos copies restent."
+            + ajout,
+            question.Texte);
+        Assert.Equal(("Restaurer", "Ouvrir une base vide"), (TextesDeLaRestauration.BoutonRestaurer, TextesDeLaRestauration.BoutonBaseVide));
+    }
+
     [Fact]
     public void La_date_s_ecrit_en_francais_a_l_heure_du_poste_premier_du_mois_compris()
     {

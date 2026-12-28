@@ -195,6 +195,31 @@ public static partial class CopieDeLaBase
         }
     }
 
+    /// <summary>
+    /// Met la copie de travail vérifiée à la place d'une base qui n'existe plus (ADR-0025) : poussée sur le disque, elle prend
+    /// le nom de la base par un seul renommage, qui ne remplace jamais un fichier. Un arrêt laisse donc la base absente, ou
+    /// entière. Les journaux restés d'une base disparue s'effacent juste avant : SQLite les rejouerait sur la copie. Si la
+    /// base est réapparue entre-temps, l'erreur se lève, et ni elle ni ses journaux ne changent.
+    /// <paramref name="avantLeRenommage"/> voit les journaux effacés, et la base encore absente. La copie garde le mode de
+    /// journal d'une copie : le lancement qui suit la met en WAL.
+    /// </summary>
+    public static async Task PrendreLaPlaceDUneBaseAbsenteAsync(string copieDeTravail, string baseAbsente, Action? avantLeRenommage = null)
+    {
+        await CopiesBrutes.ForcerSurLeDisqueAsync(copieDeTravail, CancellationToken.None);
+        if (File.Exists(baseAbsente))
+        {
+            throw new IOException("La base est réapparue : elle ne se remplace pas.");
+        }
+
+        foreach (var suffixe in new[] { "-journal", "-wal", "-shm" })
+        {
+            await CopiesVerifiees.ReessayerAsync(() => File.Delete(baseAbsente + suffixe));
+        }
+
+        avantLeRenommage?.Invoke();
+        await CopiesVerifiees.ReessayerAsync(() => File.Move(copieDeTravail, baseAbsente, overwrite: false));
+    }
+
     // Une tranche de 8 pages, soit 32 Kio avec les pages de 4 Kio de la base : même une base neuve, d'une vingtaine de
     // pages, se remplace en plusieurs tranches, et une base de 10 Mo en 320, chacune d'un instant.
     private const int PagesParTranche = 8;

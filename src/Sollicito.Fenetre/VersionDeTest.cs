@@ -24,7 +24,8 @@ namespace Sollicito.Fenetre;
 /// <item>le lien <c>mailto</c> du brouillon d'une relance noté dans un fichier de ce dossier au lieu d'être ouvert dans
 /// la messagerie (#14) ;</item>
 /// <item>le dialogue de la restauration remplacé par un fichier de ce dossier (#28) : il vaut le oui s'il contient
-/// « restaurer » ; sans lui, la restauration est annulée. La question du dialogue est notée dans un autre fichier ;</item>
+/// « restaurer » ; sans lui, la restauration est annulée. Quand la base a disparu, « base vide » en ouvre une vide. La
+/// question du dialogue est notée dans un autre fichier ;</item>
 /// <item>un point d'arrêt de la restauration (#28) : à l'étape que donne une variable d'environnement, la restauration
 /// écrit un fichier de ce dossier, puis attend que le test tue le processus, pour essayer un arrêt brutal ;</item>
 /// <item>un point d'arrêt de l'export (#118) : à l'étape que donne une autre variable d'environnement, l'export écrit un
@@ -163,10 +164,19 @@ internal static class VersionDeTest
     /// </summary>
     private sealed class ConfirmationLueDansUnFichier(string reponse, string questions) : IConfirmationDeLaRestauration
     {
-        public bool Confirmer(IWin32Window? proprietaire, QuestionDeRestauration question)
+        public bool Confirmer(IWin32Window? proprietaire, QuestionDeRestauration question) => Repondre(question) == "restaurer";
+
+        public ReponseSansBase DemanderSansBase(QuestionDeRestauration question) => Repondre(question) switch
+        {
+            "restaurer" => ReponseSansBase.Restaurer,
+            "base vide" => ReponseSansBase.OuvrirUneBaseVide,
+            _ => ReponseSansBase.Fermer,
+        };
+
+        private string? Repondre(QuestionDeRestauration question)
         {
             File.AppendAllText(questions, question.Titre + Environment.NewLine + question.Texte.ReplaceLineEndings(" ") + Environment.NewLine);
-            return File.Exists(reponse) && File.ReadAllText(reponse).Trim() == "restaurer";
+            return File.Exists(reponse) ? File.ReadAllText(reponse).Trim() : null;
         }
     }
 

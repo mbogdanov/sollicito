@@ -85,6 +85,14 @@ public sealed class MessagesDuLancementTests
     }
 
     [Fact]
+    public void Seule_une_base_disparue_se_dit_disparue()
+    {
+        Assert.True(MessagesDuLancement.EstUneBaseDisparue(new AggregateException(new IOException("autre"), new BaseDisparue())));
+        Assert.False(MessagesDuLancement.EstUneBaseDisparue(new BaseAbimee()));
+        Assert.False(MessagesDuLancement.EstUneBaseAbimee(new BaseDisparue()));
+    }
+
+    [Fact]
     public void Aucun_message_ne_cite_un_chemin_developpe()
     {
         foreach (var message in new[] { MiseAJourDeLaBaseEchouee.MessageDeLaMigration, MiseAJourDeLaBaseEchouee.MessageDeLaCopieDAvant, MessagesDuLancement.ApiNonDemarree, MessagesDuLancement.DejaOuvert })

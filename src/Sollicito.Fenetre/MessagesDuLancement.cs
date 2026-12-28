@@ -37,6 +37,9 @@ internal static class MessagesDuLancement
     /// <summary>Vrai si le lancement a échoué sur une base abîmée, dont une copie peut se restaurer (#96).</summary>
     public static bool EstUneBaseAbimee(Exception erreur) => Chaine(erreur).OfType<BaseAbimee>().Any();
 
+    /// <summary>Vrai si le lancement s'est arrêté sur une base disparue, dont des copies sont gardées (ADR-0025).</summary>
+    public static bool EstUneBaseDisparue(Exception erreur) => Chaine(erreur).OfType<BaseDisparue>().Any();
+
     /// <summary>
     /// Le message d'une mise à jour de la base ratée, qui dit que la base n'a pas changé et où se trouve la copie d'avant
     /// (#26) ; celui d'un second lancement (#125) ; pour toute autre erreur, le message général. Aucun ne cite de chemin
