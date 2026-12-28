@@ -130,6 +130,40 @@ public sealed class RemplacementDeLaBaseTests : IDisposable
     }
 
     [Theory]
+    [InlineData("-wal")]
+    [InlineData("-journal")]
+    public void SQLite_ne_rejoue_aucun_journal_sur_un_fichier_de_zero_octet(string journal)
+    {
+        // Effacer un tel fichier ne perd donc rien de plus : son journal n'y rendrait aucune donnée.
+        var vide = Path.Combine(_dossier, "vide.db");
+        File.WriteAllBytes(vide, []);
+        using (var connexion = new SqliteConnection(CopieDeLaBase.ChaineDeConnexion(Base, SqliteOpenMode.ReadWrite)))
+        {
+            connexion.Open();
+            Executer(connexion, journal == "-wal" ? "PRAGMA wal_autocheckpoint = 0" : "PRAGMA journal_mode = DELETE");
+            Executer(connexion, "PRAGMA synchronous = OFF");
+            Executer(connexion, "BEGIN IMMEDIATE");
+            Executer(connexion, "UPDATE Candidatures SET Poste = 'Du journal'");
+            if (journal == "-wal")
+            {
+                Executer(connexion, "COMMIT");
+            }
+
+            CopierOuvert(Base + journal, vide + journal);
+        }
+
+        Assert.True(new FileInfo(vide + journal).Length > 0);
+        using (var ecriture = new SqliteConnection(CopieDeLaBase.ChaineDeConnexion(vide, SqliteOpenMode.ReadWrite)))
+        {
+            ecriture.Open();
+            Executer(ecriture, "CREATE TABLE Temoin (Id INTEGER PRIMARY KEY)");
+        }
+
+        Assert.Equal("Temoin", Lire(vide, "SELECT group_concat(name) FROM sqlite_master"));
+        Assert.Equal("ok", Lire(vide, "PRAGMA integrity_check"));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Une_base_reapparue_n_est_jamais_remplacee_ni_ses_journaux_effaces(bool justeAvantLeRenommage)

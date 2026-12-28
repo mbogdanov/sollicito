@@ -23,6 +23,11 @@ internal static class MessagesDuLancement
         "La restauration n'a pas pu se faire : votre base n'a pas changé. Si le disque est plein, libérez de la place, puis "
         + "relancez Sollicito.";
 
+    /// <summary>Le même échec, quand la base a disparu : elle n'est plus là pour n'avoir pas changé (ADR-0025).</summary>
+    public const string RestaurationSansBaseImpossible =
+        "La restauration n'a pas pu se faire. Sollicito n'a changé aucune de vos copies. Si le disque est plein, libérez de la "
+        + "place, puis relancez Sollicito.";
+
     /// <summary>Le message d'une base restaurée au lancement, quand le second démarrage échoue (#96).</summary>
     public const string RestaureeSansOuverture = "Votre base a été restaurée, mais Sollicito n'a pas pu s'ouvrir. Relancez-le.";
 

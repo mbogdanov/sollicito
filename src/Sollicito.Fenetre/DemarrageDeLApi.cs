@@ -80,6 +80,8 @@ internal static class DemarrageDeLApi
     private static WebApplication? Redemarrer(Func<WebApplication> construire, Action<string> signaler)
     {
         var api = construire();
+        // La base restaurée qui disparaît de nouveau ne se refait pas vide : l'échec se dit, et la question revient (ADR-0025).
+        api.Services.GetRequiredService<SignalDUneBaseDisparue>().Actif = true;
         try
         {
             Attendre(() => api.StartAsync());
@@ -105,7 +107,12 @@ internal static class DemarrageDeLApi
             var question = demande is null
                 ? TextesDeLaRestauration.QuestionSansCopie(recherche.CopiesNonLues, recherche.DossierChoisiIllisible)
                 : TextesDeLaRestauration.QuestionSansBase(demande, TimeZoneInfo.Local, recherche.CopiesNonLues, recherche.DossierChoisiIllisible);
-            var reponse = confirmation.DemanderSansBase(question, avecUneCopie: demande is not null);
+            // Une vieille copie restaurée remplacerait, à la sauvegarde suivante, celle du même jour qui n'a pas pu se lire :
+            // un appui sur Entrée ne la restaure donc que si tout s'est lu.
+            var reponse = confirmation.DemanderSansBase(
+                question,
+                avecUneCopie: demande is not null,
+                fermerParDefaut: demande is null || recherche.CopiesNonLues || recherche.DossierChoisiIllisible);
             if (reponse == ReponseSansBase.OuvrirUneBaseVide)
             {
                 return (Suite.OuvrirUneBaseVide, null);
@@ -130,7 +137,7 @@ internal static class DemarrageDeLApi
         var issue = Attendre(() => restauration.RestaurerAsync(demande, CancellationToken.None));
         return issue is IssueDeLaRestauration.Restauree or IssueDeLaRestauration.RestaureeDepuisUneBaseAbimee
             ? (Suite.OuvrirLaBaseRestauree, null)
-            : (Suite.Arreter, MessagesDuLancement.RestaurationImpossible);
+            : (Suite.Arreter, etat == EtatDeLaBase.Absente ? MessagesDuLancement.RestaurationSansBaseImpossible : MessagesDuLancement.RestaurationImpossible);
     }
 
     // Sur un autre fil : le dialogue pose sur celui-ci le contexte de synchronisation de WinForms, qui bloquerait l'attente.

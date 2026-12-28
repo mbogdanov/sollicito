@@ -99,12 +99,36 @@ public sealed class CopiesVerifieesTests : IDisposable
     }
 
     [Fact]
-    public async Task Un_fichier_qui_ne_se_lit_pas_ne_passe_pas_pour_sans_donnee()
+    public async Task Un_fichier_qui_ne_se_lit_pas_ne_passe_ni_pour_vide_ni_pour_rempli()
     {
         var fichier = Path.Combine(_dossier, "illisible.db");
         await File.WriteAllTextAsync(fichier, "ce n'est pas une base SQLite, et ce texte est assez long pour qu'elle le voie : " + new string('x', 200), TestContext.Current.CancellationToken);
 
-        Assert.False(await CopieDeLaBase.EstSansDonneeAsync(fichier, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<SqliteException>(() => CopieDeLaBase.EstSansDonneeAsync(fichier, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Une_copie_qui_ne_se_relit_plus_une_fois_verifiee_est_manquee_et_celle_d_avant_reste()
+    {
+        var destination = Path.Combine(_dossier, "copies", "copie.db");
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        await File.WriteAllTextAsync(destination, "la copie d'avant", TestContext.Current.CancellationToken);
+
+        // Le support lâche entre la vérification et la lecture qui cherche une donnée.
+        await Assert.ThrowsAsync<SqliteException>(() => CopiesVerifiees.EcrireAsync(
+            Source,
+            destination,
+            TestContext.Current.CancellationToken,
+            verifier: async (provisoire, annulation) =>
+            {
+                var saine = await CopieDeLaBase.EstSaineAsync(provisoire, annulation);
+                await File.WriteAllTextAsync(provisoire, new string('x', 5000), annulation);
+                return saine;
+            },
+            renoncer: CopieDeLaBase.EstSansDonneeAsync));
+
+        Assert.Equal("la copie d'avant", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+        Assert.Equal([destination], Directory.EnumerateFiles(Path.GetDirectoryName(destination)!));
     }
 
     [Fact]

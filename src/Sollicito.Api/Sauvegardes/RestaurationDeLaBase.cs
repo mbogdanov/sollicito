@@ -84,11 +84,12 @@ public sealed partial class RestaurationDeLaBase(
 
     /// <summary>
     /// Cherche la copie à proposer au lancement, quand la base est abîmée et ne s'ouvre plus (#96, ADR-0024), ou qu'elle a
-    /// disparu (ADR-0025) : de la plus récente à la plus ancienne, chacune se recopie et se vérifie comme pour une restauration, jusqu'à la première saine.
-    /// Une copie abîmée, étrangère, plus récente que l'exe, disparue ou illisible se passe. Ni la base ni les copies ne
-    /// s'écrivent. Devant une base disparue, une copie sans aucune donnée se passe aussi : elle ne rendrait rien, et en
-    /// cacherait une plus ancienne qui porte le suivi. Ne se demande que sur l'API qui n'a pas démarré : son verrou du dossier tient encore, et aucune copie
-    /// automatique ne tourne. Ne lève rien d'autre que l'annulation.
+    /// disparu (ADR-0025) : de la plus récente à la plus ancienne, chacune se recopie et se vérifie comme pour une
+    /// restauration, jusqu'à la première saine. Une copie abîmée, étrangère, plus récente que l'exe, disparue ou illisible se
+    /// passe. Ni la base ni les copies ne s'écrivent. Devant une base disparue, une copie sans aucune donnée se passe aussi :
+    /// elle ne rendrait rien, et en cacherait une plus ancienne qui porte le suivi. Ne se demande que sur l'API qui n'a pas
+    /// démarré : son verrou du dossier tient encore, et aucune copie automatique ne tourne. Ne lève rien d'autre que
+    /// l'annulation.
     /// </summary>
     public async Task<RechercheDUneCopie> ChercherUneCopieAsync(EtatDeLaBase etat, CancellationToken annulation)
     {
@@ -115,6 +116,13 @@ public sealed partial class RestaurationDeLaBase(
 
                 CopiePassee(journal, arret!.Value);
                 nonLues |= arret == IssueDeLaRestauration.Impossible;
+            }
+            catch (SqliteException erreur)
+            {
+                // Vérifiée, la copie de travail ne se relit plus : on ne sait pas si elle porte une donnée.
+                RestaurationImpossible(journal, "CopieDeTravail", erreur.GetType().Name);
+                CopiePassee(journal, IssueDeLaRestauration.Impossible);
+                nonLues = true;
             }
             finally
             {

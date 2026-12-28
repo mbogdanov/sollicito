@@ -166,7 +166,7 @@ internal static class VersionDeTest
     {
         public bool Confirmer(IWin32Window? proprietaire, QuestionDeRestauration question) => Repondre(question) == "restaurer";
 
-        public ReponseSansBase DemanderSansBase(QuestionDeRestauration question, bool avecUneCopie) => Repondre(question) switch
+        public ReponseSansBase DemanderSansBase(QuestionDeRestauration question, bool avecUneCopie, bool fermerParDefaut) => Repondre(question) switch
         {
             "restaurer" when avecUneCopie => ReponseSansBase.Restaurer,
             "base vide" => ReponseSansBase.OuvrirUneBaseVide,

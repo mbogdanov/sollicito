@@ -46,6 +46,13 @@ internal sealed partial class PreparationDeLaBase(
                 RestesRetires(journal, restes);
             }
 
+            // Un fichier de zéro octet ne porte rien, et vaut une base disparue (ADR-0025) : Sollicito le crée lui-même, à la
+            // requête qui suit, quand la base est effacée pendant qu'il est ouvert. SQLite n'en rejoue aucun journal.
+            if (new FileInfo(dossier.Fichier) is { Exists: true, Length: 0 })
+            {
+                await CopiesVerifiees.ReessayerAsync(() => File.Delete(dossier.Fichier), cancellationToken);
+            }
+
             await using var portee = portees.CreateAsyncScope();
             var baseDeDonnees = portee.ServiceProvider.GetRequiredService<BaseDeSollicito>().Database;
             if (!File.Exists(dossier.Fichier))

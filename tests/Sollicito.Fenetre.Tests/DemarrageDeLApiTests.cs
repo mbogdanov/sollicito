@@ -750,7 +750,7 @@ public sealed class DemarrageDeLApiTests : IDisposable
         Assert.Null(Demarrer());
         Assert.Null(Demarrer());
         Assert.Equal(Enumerable.Repeat(TextesDeLaRestauration.QuestionSansCopie(copiesNonLues: cas is SansCopie.NonLue or SansCopie.DossierDebrancheEtCopieNonLue, dossierChoisiIllisible), 2), _dialogue.Questions);
-        Assert.Equal([false, false], _dialogue.AvecUneCopie);
+        Assert.Equal([(false, true), (false, true)], _dialogue.Boutons);
         Assert.Equal(avant, Empreintes());
         Assert.Empty(_messages);
 
@@ -777,26 +777,127 @@ public sealed class DemarrageDeLApiTests : IDisposable
         Assert.Equal(
             TextesDeLaRestauration.QuestionSansBase(LaDemande, TimeZoneInfo.Local, copiePlusRecenteNonLue: false, dossierChoisiIllisible: false),
             Assert.Single(_dialogue.Questions));
-        Assert.Equal([true], _dialogue.AvecUneCopie);
+        // Tout s'est lu : « Restaurer » est le bouton par défaut.
+        Assert.Equal([(true, false)], _dialogue.Boutons);
     }
 
-    [Fact]
-    public void Une_base_disparue_suit_les_regles_d_une_base_abimee_pour_le_dossier_choisi_et_les_copies_non_lues()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Une_base_disparue_dit_ce_qui_ne_s_est_pas_lu_et_propose_alors_de_fermer_par_defaut(bool copieNonLue, bool dossierChoisiIllisible)
     {
         FaireDisparaitre();
-        ChoisirLeDossier(Path.Combine(_racine, "Cle debranchee"));
-        PoserLaCopie(DuJour(22), EcriteLe.AddDays(1));
+        if (dossierChoisiIllisible)
+        {
+            ChoisirLeDossier(Path.Combine(_racine, "Cle debranchee"));
+        }
+
+        PoserLaCopie(DuJour(22), EcriteLe.AddDays(1), copieNonLue ? null : copie => Ecraser(copie, 0, TailleDePage));
         PoserLaCopie(DuJour(23), EcriteLe.AddDays(2), copie => Ecraser(copie, 0, TailleDePage));
         _dialogue.Regarder = null;
-        using (new FileStream(Path.Combine(ParDefaut, DuJour(22)), FileMode.Open, FileAccess.Read, FileShare.None))
+        using (copieNonLue ? new FileStream(Path.Combine(ParDefaut, DuJour(22)), FileMode.Open, FileAccess.Read, FileShare.None) : null)
         {
             Assert.Null(Demarrer());
         }
 
         Assert.Equal(
-            TextesDeLaRestauration.QuestionSansBase(LaDemande, TimeZoneInfo.Local, copiePlusRecenteNonLue: true, dossierChoisiIllisible: true),
+            TextesDeLaRestauration.QuestionSansBase(LaDemande, TimeZoneInfo.Local, copieNonLue, dossierChoisiIllisible),
             Assert.Single(_dialogue.Questions));
+        // Restaurée d'un appui sur Entrée, la vieille copie remplacerait ensuite celle du même jour, qui n'a pas pu se lire.
+        Assert.Equal([(true, true)], _dialogue.Boutons);
         Assert.False(File.Exists(Fichier));
+    }
+
+    [Fact]
+    public void Une_copie_qui_ne_se_relit_plus_une_fois_verifiee_est_non_lue_et_la_suivante_se_propose()
+    {
+        FaireDisparaitre();
+        PoserLaCopie(DuJour(22), EcriteLe.AddDays(1));
+        // La copie de travail de la première s'abîme entre sa vérification et la lecture qui cherche une donnée.
+        var abimees = 0;
+        _etapes.Regarder = etape =>
+        {
+            if (etape == EtapeDeLaRestauration.CopieDeTravailVerifiee && abimees++ == 0)
+            {
+                Ecraser(Assert.Single(Directory.EnumerateFiles(Donnees, "*.restauration")), 0, TailleDePage);
+            }
+        };
+
+        Assert.Null(Demarrer());
+
+        Assert.Equal(
+            TextesDeLaRestauration.QuestionSansBase(LaDemande, TimeZoneInfo.Local, copiePlusRecenteNonLue: true, dossierChoisiIllisible: false),
+            Assert.Single(_dialogue.Questions));
+        Assert.Equal([(true, true)], _dialogue.Boutons);
+        SansReste();
+        RienNeFuit(BaseDisparueAuJournal);
+    }
+
+    [Fact]
+    public void Une_base_restauree_qui_disparait_avant_le_second_demarrage_ne_se_refait_pas_vide()
+    {
+        FaireDisparaitre();
+        _dialogue.ReponseSansBase = ReponseSansBase.Restaurer;
+        var constructions = 0;
+
+        Assert.Null(DemarrageDeLApi.Demarrer(
+            () =>
+            {
+                if (++constructions == 2)
+                {
+                    // Un antivirus la met en quarantaine aussitôt.
+                    Assert.True(File.Exists(Fichier));
+                    File.Delete(Fichier);
+                }
+
+                return Construire(Donnees);
+            },
+            _dialogue,
+            _messages.Add));
+
+        Assert.Equal([MessagesDuLancement.RestaureeSansOuverture], _messages);
+        Assert.False(File.Exists(Fichier));
+
+        _dialogue.ReponseSansBase = ReponseSansBase.Fermer;
+        Assert.Null(Demarrer());
+        Assert.Equal(2, _dialogue.Questions.Count);
+    }
+
+    [Fact]
+    public async Task Une_base_effacee_pendant_que_Sollicito_est_ouvert_pose_la_question_au_lancement_suivant()
+    {
+        var derniere = Lire(Fichier, "SELECT MigrationId FROM __EFMigrationsHistory ORDER BY MigrationId")[^1];
+        var avantLaMiseAJour = NomsDesCopies.AvantMiseAJour(derniere);
+        PoserLaCopie(avantLaMiseAJour, EcriteLe.AddDays(-30));
+        var api = Demarrer();
+        Assert.NotNull(api);
+        await using (api)
+        {
+            var sauvegardes = api.Services.GetRequiredService<SauvegardesDeLaBase>();
+            await sauvegardes.FaireLaCopieDuJourSiBesoinAsync(TestContext.Current.CancellationToken);
+            foreach (var suffixe in new[] { "", "-wal", "-shm" })
+            {
+                File.Delete(Fichier + suffixe);
+            }
+
+            // L'écran relit la base : la requête la recrée, vide.
+            using var client = new HttpClient { BaseAddress = new Uri(api.Services.GetRequiredService<AdresseDEcoute>().Origine) };
+            client.DefaultRequestHeaders.Add(JetonDeLancement.EnTete, api.Services.GetRequiredService<JetonDeLancement>().Valeur());
+            using var reponse = await client.GetAsync(new Uri("/api/candidatures", UriKind.Relative), TestContext.Current.CancellationToken);
+            Assert.False(reponse.IsSuccessStatusCode);
+            Assert.Equal(0, new FileInfo(Fichier).Length);
+            await api.StopAsync(TestContext.Current.CancellationToken);
+        }
+
+        Assert.Null(Demarrer());
+
+        Assert.Single(_dialogue.Questions);
+        Assert.Equal([(true, false)], _dialogue.Boutons);
+        Assert.False(File.Exists(Fichier));
+        // Ni la copie du jour, ni celle d'avant la mise à jour ne s'est vidée.
+        Assert.All(Directory.EnumerateFiles(ParDefaut), copie => Assert.Contains("Comptable A", Lire(copie, "SELECT Poste FROM Candidatures")));
+        Assert.True(File.Exists(Path.Combine(ParDefaut, avantLaMiseAJour)));
     }
 
     [Theory]
@@ -816,7 +917,7 @@ public sealed class DemarrageDeLApiTests : IDisposable
 
         Assert.Null(Demarrer());
 
-        Assert.Equal([MessagesDuLancement.RestaurationImpossible], _messages);
+        Assert.Equal([MessagesDuLancement.RestaurationSansBaseImpossible], _messages);
         Assert.False(File.Exists(Fichier));
         Assert.Equal(copie, File.ReadAllBytes(Assert.Single(Directory.EnumerateFiles(ParDefaut))));
         SansReste();
@@ -845,7 +946,7 @@ public sealed class DemarrageDeLApiTests : IDisposable
 
         Assert.Null(Demarrer());
 
-        Assert.Equal([MessagesDuLancement.RestaurationImpossible], _messages);
+        Assert.Equal([MessagesDuLancement.RestaurationSansBaseImpossible], _messages);
         Assert.Equal(File.ReadAllBytes(ailleurs), File.ReadAllBytes(Fichier));
         Assert.Equal(journal, File.ReadAllBytes(Fichier + "-wal"));
         SansReste();
@@ -1124,13 +1225,13 @@ public sealed class DemarrageDeLApiTests : IDisposable
         /// <summary>La réponse à la question d'une base disparue : le dialogue fermé, par défaut.</summary>
         public ReponseSansBase ReponseSansBase { get; set; }
 
-        /// <summary>Pour chaque question d'une base disparue, si elle proposait une copie à restaurer.</summary>
-        public List<bool> AvecUneCopie { get; } = [];
+        /// <summary>Pour chaque question d'une base disparue, si elle proposait une copie, et de fermer par défaut.</summary>
+        public List<(bool AvecUneCopie, bool FermerParDefaut)> Boutons { get; } = [];
 
-        public ReponseSansBase DemanderSansBase(QuestionDeRestauration question, bool avecUneCopie)
+        public ReponseSansBase DemanderSansBase(QuestionDeRestauration question, bool avecUneCopie, bool fermerParDefaut)
         {
             Questions.Add(question);
-            AvecUneCopie.Add(avecUneCopie);
+            Boutons.Add((avecUneCopie, fermerParDefaut));
             PendantLaQuestion = Regarder?.Invoke();
             return ReponseSansBase;
         }
@@ -1141,8 +1242,12 @@ public sealed class DemarrageDeLApiTests : IDisposable
     {
         public EtapeDeLaRestauration? Panne { get; set; }
 
+        /// <summary>Ce qui se passe à chaque étape, avant la panne.</summary>
+        public Action<EtapeDeLaRestauration>? Regarder { get; set; }
+
         public void Atteinte(EtapeDeLaRestauration etape)
         {
+            Regarder?.Invoke(etape);
             if (etape == Panne)
             {
                 throw new IOException("Disque plein (essai).", unchecked((int)0x80070070));
