@@ -371,6 +371,8 @@ export interface EtatDesSauvegardes {
   reglageIllisible: boolean;
   /** Les copies manquées depuis la dernière réussie, et depuis quand ; rien si tout va bien. */
   echec: { motif: MotifDEchec; depuis: string } | null;
+  /** Vrai si la dernière demande de copie n'a rien changé au dossier : la base est vide, et ses copies restent. */
+  copiesGardeesTellesQuelles: boolean;
   /** Faux tant que la vérification du lancement n'est pas faite. */
   verifie: boolean;
 }

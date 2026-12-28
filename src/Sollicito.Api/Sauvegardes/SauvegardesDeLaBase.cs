@@ -48,6 +48,7 @@ public sealed partial class SauvegardesDeLaBase
     private bool _reglageIllisible;
     private DateTime? _derniereCopie;
     private EchecDUneCopie? _echec;
+    private bool _gardeesTellesQuelles;
 
     // L'état publié, remplacé d'un bloc : sa lecture ne prend aucun verrou.
     private EtatDesSauvegardes _etat;
@@ -70,6 +71,7 @@ public sealed partial class SauvegardesDeLaBase
             Copies: [],
             ReglageIllisible: false,
             Echec: null,
+            CopiesGardeesTellesQuelles: false,
             Verifie: false);
     }
 
@@ -258,6 +260,7 @@ public sealed partial class SauvegardesDeLaBase
     private async Task<MotifDEchec?> EssayerDeCopierAsync(string dossier, CancellationToken annulation)
     {
         string nomDuJour;
+        _gardeesTellesQuelles = false;
         try
         {
             if (string.Equals(dossier, _base.DossierDesSauvegardes, StringComparison.OrdinalIgnoreCase))
@@ -282,6 +285,7 @@ public sealed partial class SauvegardesDeLaBase
                 renoncer: async (copie, jeton) => GardeDesCopiesDuJour(dossier) && await CopieDeLaBase.EstSansDonneeAsync(copie, jeton));
             if (!enPlace)
             {
+                _gardeesTellesQuelles = true;
                 CopiesGardeesTellesQuelles(_journal);
                 return null;
             }
@@ -540,6 +544,7 @@ public sealed partial class SauvegardesDeLaBase
             copies,
             _reglageIllisible,
             _echec,
+            _gardeesTellesQuelles,
             Verifie: true);
         Volatile.Write(ref _etat, etat);
         return etat;

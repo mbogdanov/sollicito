@@ -49,6 +49,7 @@ export function sauvegardesFictives(modifications: Partial<EtatDesSauvegardes> =
     derniereCopie: "2026-11-18T13:30:00Z",
     copies: [copieFictive()],
     reglageIllisible: false,
+    copiesGardeesTellesQuelles: false,
     echec: null,
     verifie: true,
     ...modifications,

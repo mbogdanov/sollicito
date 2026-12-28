@@ -49,7 +49,9 @@ public sealed class BaseVideEtCopiesTests : IAsyncLifetime
             Assert.Null((await api.AttendreLaPremiereVerificationAsync()).Echec);
             Assert.Empty(await api.ListerAsync());
             // Demandée par l'utilisateur, elle ne remplace rien non plus, et ne lève aucune alerte.
-            Assert.Null((await api.SauvegarderMaintenantAsync())["echec"]);
+            var etat = await api.SauvegarderMaintenantAsync();
+            Assert.Null(etat["echec"]);
+            Assert.True(etat["copiesGardeesTellesQuelles"]!.GetValue<bool>());
             Assert.Equal(avant, Empreintes(ParDefaut));
         }
 
@@ -57,6 +59,21 @@ public sealed class BaseVideEtCopiesTests : IAsyncLifetime
         Assert.DoesNotContain(capture.Entrees, entree => entree.Contains("Copie du jour faite", StringComparison.Ordinal));
         Assert.Contains(capture.Entrees, entree => entree.Contains("La base ne porte aucune donnée", StringComparison.Ordinal));
         Assert.DoesNotContain(capture.Entrees, entree => entree.Contains(_dossier, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task L_etat_dit_si_la_derniere_demande_a_laisse_les_copies_telles_quelles()
+    {
+        await using var api = await LancerSurAsync(_dossier, new HorlogeDeTest());
+        // Une première installation fait sa copie, même vide.
+        Assert.False((await api.AttendreLaPremiereVerificationAsync()).CopiesGardeesTellesQuelles);
+        Assert.Equal([api.CopieDuJour(Le18)], Fichiers(ParDefaut));
+
+        Assert.True((await api.SauvegarderMaintenantAsync())["copiesGardeesTellesQuelles"]!.GetValue<bool>());
+
+        await api.EnregistrerAvecSuccesAsync("Atelier Azur fictif", "Comptable A", "2026-11-02T09:00");
+        Assert.False((await api.SauvegarderMaintenantAsync())["copiesGardeesTellesQuelles"]!.GetValue<bool>());
+        Assert.Equal(["Comptable A"], PostesDe(Path.Combine(ParDefaut, api.CopieDuJour(Le18))));
     }
 
     [Fact]

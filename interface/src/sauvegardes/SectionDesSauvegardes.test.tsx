@@ -140,6 +140,28 @@ test("« Sauvegarder maintenant » refait la copie du jour ; manquée, l'alerte 
   expect(screen.queryByText("Copie du jour faite.")).toBeNull();
 });
 
+test("une base vide qui laisse les copies telles quelles ne dit jamais qu'une copie s'est faite", async () => {
+  const gardees = sauvegardesFictives({ dossier: CLE_FICTIVE, parDefaut: false, copiesGardeesTellesQuelles: true });
+  const client = clientSimule({
+    lireLesSauvegardes: async () => gardees,
+    sauvegarderMaintenant: async () => gardees,
+    revenirAuDossierParDefaut: async () => ({ issue: "fait", etat: gardees }),
+  });
+  const issues: IssueDuChoixDuDossier[] = ["choisi", "annule"];
+  render(<SectionDesSauvegardes client={client} choisirLeDossier={async () => issues.shift()!} />);
+  const change = "Dossier des sauvegardes changé. Votre base est vide : les copies déjà présentes n'ont pas changé.";
+
+  fireEvent.click(await screen.findByRole("button", { name: "Choisir un autre dossier…" }));
+  expect(await screen.findByText(change)).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Sauvegarder maintenant" }));
+  expect(await screen.findByText("Votre base est vide : vos copies ont été gardées telles quelles.")).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Revenir au dossier par défaut" }));
+  expect(await screen.findByText(change)).toBeDefined();
+  // Un choix annulé garde son texte.
+  fireEvent.click(screen.getByRole("button", { name: "Choisir un autre dossier…" }));
+  expect(await screen.findByText("Le dossier des sauvegardes n'a pas changé.")).toBeDefined();
+});
+
 test("un réglage illisible le dit, et invite à choisir de nouveau son dossier", async () => {
   render(<SectionDesSauvegardes client={clientSimule({ lireLesSauvegardes: async () => sauvegardesFictives({ reglageIllisible: true }) })} />);
 

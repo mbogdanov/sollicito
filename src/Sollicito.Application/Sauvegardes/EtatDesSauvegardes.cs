@@ -11,6 +11,10 @@ namespace Sollicito.Application.Sauvegardes;
 /// <param name="Copies">Les copies gardées : celles du jour, puis celles d'avant une mise à jour.</param>
 /// <param name="ReglageIllisible">Vrai si le réglage du dossier n'a pas pu être relu : le dossier par défaut sert alors.</param>
 /// <param name="Echec">La dernière copie manquée, depuis la dernière réussie ; <c>null</c> si tout va bien.</param>
+/// <param name="CopiesGardeesTellesQuelles">
+/// Vrai si la dernière demande de copie n'a rien changé au dossier, parce que la base est vide et qu'il garde déjà des copies
+/// du jour (ADR-0025) : l'écran ne dit alors pas qu'une copie s'est faite.
+/// </param>
 /// <param name="Verifie">Faux tant que la première vérification du lancement n'est pas faite.</param>
 public sealed record EtatDesSauvegardes(
     string Dossier,
@@ -20,6 +24,7 @@ public sealed record EtatDesSauvegardes(
     IReadOnlyList<CopieGardee> Copies,
     bool ReglageIllisible,
     EchecDUneCopie? Echec,
+    bool CopiesGardeesTellesQuelles,
     bool Verifie);
 
 /// <summary>Une copie gardée, que l'utilisateur peut restaurer (#28).</summary>

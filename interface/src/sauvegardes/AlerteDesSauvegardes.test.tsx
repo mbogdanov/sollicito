@@ -136,6 +136,19 @@ test("tant que le tableau de bord est affiché, l'état se relit : l'alerte vien
   }
 });
 
+test("« Réessayer » sur une base vide dit que les copies sont gardées, pas qu'une copie s'est faite", async () => {
+  const client = clientSimule({
+    lireLesSauvegardes: async () => sauvegardesFictives({ echec: { motif: "DossierIntrouvable", depuis: "2026-11-19T08:00:00Z" } }),
+    sauvegarderMaintenant: async () => sauvegardesFictives({ copiesGardeesTellesQuelles: true }),
+  });
+  tableauDeBord(client);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Réessayer" }));
+
+  expect(await screen.findByText("Votre base est vide : vos copies ont été gardées telles quelles.")).toBeDefined();
+  expect(screen.queryByText("Copie du jour faite.")).toBeNull();
+});
+
 test("une relecture partie avant un « Réessayer » réussi ne ramène pas l'alerte", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
