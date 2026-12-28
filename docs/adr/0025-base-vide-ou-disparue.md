@@ -1,0 +1,90 @@
+# ADR-0025 : une base sans donnée n'efface aucune sauvegarde, et une base disparue se demande au lancement
+
+- **Statut** : acceptée ; la mise en place par un seul renommage, d'une base absente seulement, décidée par le pilote le 2026-12-28 ; **textes de l'écran proposés, à valider mot pour mot par le mainteneur**
+- **Date** : 2026-12-28
+- **Précise** : [ADR-0008](0008-sauvegardes-de-la-base.md) (la copie du jour et la rotation d'une base vide, l'adoption d'un dossier choisi, une base neuve au lancement) ; [ADR-0012](0012-restauration-d-une-sauvegarde.md) (le renommage, écarté pour une base présente, retenu pour une base absente) ; [ADR-0024](0024-restauration-au-lancement.md) (la question du lancement, étendue à une base disparue, et « Repartir d'une base vide »)
+
+## Contexte
+
+Quand `sollicito.db` n'existe plus, effacé par erreur ou par un outil de nettoyage, Sollicito en créait un vide et s'ouvrait sans rien dire. À la fermeture, il refaisait la copie du jour à partir de lui : celle qui portait les données devenait vide. La rotation effaçait ensuite, une à une, les copies des autres jours.
+
+Une réinstallation de Windows le même jour, sous le même nom de poste et le même compte, avait le même effet : l'identifiant d'une installation vient du nom du poste et du dossier de données (ADR-0008), et choisir de nouveau son dossier de sauvegardes y remplaçait la copie du jour.
+
+Relevés du 2026-12-28, sur SQLite 3.53.3 :
+
+- **Le remplacement de l'ADR-0012 n'admet pas une base absente** : il n'ouvre jamais un fichier qu'il faudrait créer, et échoue par `SQLITE_CANTOPEN`.
+- **Un journal resté d'une base disparue se rejoue sur la copie mise à sa place** : un journal `-wal` y remet les données de la base disparue, un journal `-journal` y remet ses pages d'avant. Un arrêt brutal, suivi de l'effacement du seul fichier de la base, laisse un tel journal.
+- **Quand les migrations créent une base neuve**, SQLite efface lui-même ces journaux orphelins, sans les rejouer.
+
+## Décision
+
+### Une base sans aucune donnée n'efface aucune sauvegarde
+
+Si le dossier garde déjà une copie du jour de cette installation, de ce jour ou d'un autre, une base sans donnée n'en remplace aucune, n'en ajoute aucune, et ne lance pas la rotation. C'est une réussite : aucune alerte. Sans aucune copie du jour, elle fait la sienne, comme à une première installation. La première donnée remet les copies et la rotation en marche.
+
+- **Sans donnée** : aucune table du fichier ne porte de ligne, hors celles de SQLite et des migrations. Les tables se lisent dans le schéma : celle d'une migration à venir compte d'office. Une base dont on a supprimé les candidatures garde ses entreprises : elle n'est pas sans donnée, et se copie. Dans le doute, une table qui ne se lit pas, la base passe pour remplie, et se copie comme avant.
+- **La copie s'écrit et se vérifie quand même**, sous son nom provisoire, puis s'efface au lieu de prendre son nom. Elle est l'instantané où se lit l'absence de donnée : une saisie faite entre-temps ne se perd pas. Elle prouve aussi qu'on peut écrire dans un dossier choisi, qui est donc adopté sans qu'aucune de ses copies ne change.
+- **L'écran** ne dit pas qu'une copie s'est faite : l'état des sauvegardes porte `copiesGardeesTellesQuelles`.
+
+### Une base disparue pose la question, au lancement
+
+Quand le fichier de la base n'existe pas et qu'au moins une copie de cette installation est là, le lancement s'arrête avant de rien créer, et la recherche de l'ADR-0024 se mène avec ses règles : mêmes copies candidates, même vérification, mêmes phrases quand une copie plus récente ou le dossier choisi n'a pas pu se lire. Si une copie se vérifie, un dialogue de Windows donne sa date et demande :
+
+- **« Restaurer »**, par défaut : la copie devient la base, et la fenêtre s'ouvre dans le même lancement. Le bouton par défaut n'est pas « Annuler », comme devant une base abîmée : il n'y a rien à perdre à la place de la base.
+- **« Ouvrir une base vide »** : Sollicito crée la base comme à une première installation, et toutes les copies restent.
+- **Le dialogue fermé** : Sollicito s'arrête, sans message, code de sortie 1. Rien n'est créé, et la question revient au lancement suivant.
+
+Si aucune copie n'est là, ou si toutes sont abîmées, étrangères, plus récentes que l'exe ou d'une autre installation, Sollicito s'ouvre avec une base vide, sans question : s'arrêter là, comme devant une base abîmée, l'interdirait pour toujours. Si aucune ne se vérifie parce qu'une au moins n'a pas pu se lire (fichier tenu, place qui manque), il ne s'ouvre pas vide : il dit que la restauration n'a pas pu se faire, et le lancement suivant réessaie.
+
+Seule la fenêtre demande cet arrêt : l'API lancée seule, qui n'a pas de dialogue, crée une base vide, et la première règle garde les copies.
+
+### La copie prend la place d'une base absente par un seul renommage
+
+L'ADR-0012 écarte le renommage pour remplacer une base présente : il en faudrait deux, un arrêt entre eux laisserait l'utilisateur sans base, et un journal resté se rejouerait sur l'autre fichier. Ici, la base est déjà absente, et un seul renommage suffit. Dans l'ordre, après le oui :
+
+1. la copie choisie se recopie et se vérifie de nouveau, comme pour toute restauration (ADR-0012) ;
+2. la copie de travail se pousse sur le disque ;
+3. si la base est réapparue, rien ne se remplace : ni elle ni ses journaux ne changent, et la restauration échoue ;
+4. les journaux orphelins s'effacent (`-journal`, `-wal`, `-shm`) ;
+5. la copie de travail prend le nom de la base, sans jamais écraser un fichier.
+
+Un fichier qu'un antivirus tient un instant se reprend, comme pour les autres copies. Il n'y a pas de copie d'avant : rien à copier. La base passe en mode WAL au démarrage qui suit, par la branche de l'ADR-0008 qui y met toute base restée dans un autre mode. `CopieDeLaBase.RemplacerAsync` ne change pas.
+
+| Arrêt pendant | Ce qui reste | Au lancement suivant |
+| --- | --- | --- |
+| la copie de travail, sa vérification | la copie de travail | retirée ; base absente ; la question revient |
+| l'effacement des journaux, ou juste après | la copie de travail, des journaux en moins | retirée ; base absente ; la question revient |
+| juste après le renommage | la base entière, pas encore en WAL | la fenêtre s'ouvre, sans question |
+
+### Ce que les journaux en disent
+
+La base sans donnée dont les copies restent telles quelles, la base disparue, puis ce que l'ADR-0024 dit déjà. Ni chemin, ni nom de copie, ni donnée.
+
+## Alternatives écartées
+
+- **Créer un fichier vide, puis le remplacer par l'API de sauvegarde** : un arrêt entre les deux laisse un fichier vide, que le lancement suivant ouvre sans poser la question.
+- **Garder la copie d'une base vide, un jour de plus, sans rotation** : ces copies vides deviendraient les plus récentes, et la rotation, reprise à la première donnée, chasserait les bonnes.
+- **Comparer la base à la copie en place, et ne garder que la mieux remplie** : il faudrait ouvrir les copies sur leur support, et une base qui a perdu une partie de ses données légitimement ne se sauvegarderait plus.
+- **Garder les journaux orphelins à part** : sans leur base, ils ne se relisent pas ; SQLite les efface déjà quand Sollicito crée une base.
+- **S'arrêter quand le dossier choisi est débranché et qu'aucune copie n'est sur le disque** : une clé perdue interdirait Sollicito. Il s'ouvre, l'alerte dit que le dossier manque, et les copies de la clé ne changent pas à son retour.
+
+## Conséquences
+
+- **Positives** : une base disparue ne vide plus aucune sauvegarde ; l'utilisateur l'apprend au lancement, et retrouve ses données d'un clic ; un dossier choisi de nouveau après une réinstallation garde ses copies.
+- **Négatives** :
+  - la protection s'arrête à la première donnée : après « Ouvrir une base vide », une seule saisie suffit pour que la copie du jour se refasse, et remplace celle du même jour. Celles des autres jours restent, dans la limite de la rotation ;
+  - si le dossier choisi est débranché et qu'aucune copie n'est sur le disque, Sollicito s'ouvre vide sans question ; l'alerte du tableau de bord dit que le dossier est introuvable ;
+  - une copie vide, celle d'une première installation jamais remplie, peut se proposer comme une autre ;
+  - un fichier de base présent mais de zéro octet n'est pas une base disparue : le lancement le remplit comme une base à mettre à jour, sans question. Ses copies du jour restent, par la première règle, mais la copie d'avant de la dernière mise à jour, si elle est là, se refait vide (essai du 2026-12-28 ; c'était déjà le cas avant cette décision, et reste à traiter à part) ;
+  - une base sans donnée écrit et efface, chaque heure, une copie provisoire dans son dossier, tant que la copie du jour manque ;
+  - les phrases reprises de l'ADR-0024 disent « annulez » dans un dialogue qui n'a pas de bouton « Annuler » : on le ferme.
+
+## À vérifier
+
+- **Le vrai dialogue de Windows, sur l'exe publié**, à la main, sous un autre compte ou dans une machine virtuelle, jamais sur le dossier d'un utilisateur : il passe au premier plan ; « Restaurer » est le bouton par défaut ; la croix et Échap le ferment sans rien créer ; chaque bouton fait ce qu'il dit.
+- **Une vraie coupure de courant** entre le renommage et le démarrage : les essais tuent le processus, pas la machine.
+
+## Sources
+
+- [ADR-0008](0008-sauvegardes-de-la-base.md) ; [ADR-0012](0012-restauration-d-une-sauvegarde.md) ; [ADR-0024](0024-restauration-au-lancement.md)
+- Essais du 2026-12-28, sur le SQLite de `Microsoft.Data.Sqlite` 10.0.15 (3.53.3), gardés dans `BaseVideEtCopiesTests.cs`, `RemplacementDeLaBaseTests.cs`, `DemarrageDeLApiTests.cs` et `base-disparue.test.ts`
