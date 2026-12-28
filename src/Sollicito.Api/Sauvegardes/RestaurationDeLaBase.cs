@@ -86,7 +86,8 @@ public sealed partial class RestaurationDeLaBase(
     /// Cherche la copie à proposer au lancement, quand la base est abîmée et ne s'ouvre plus (#96, ADR-0024), ou qu'elle a
     /// disparu (ADR-0025) : de la plus récente à la plus ancienne, chacune se recopie et se vérifie comme pour une restauration, jusqu'à la première saine.
     /// Une copie abîmée, étrangère, plus récente que l'exe, disparue ou illisible se passe. Ni la base ni les copies ne
-    /// s'écrivent. Ne se demande que sur l'API qui n'a pas démarré : son verrou du dossier tient encore, et aucune copie
+    /// s'écrivent. Devant une base disparue, une copie sans aucune donnée se passe aussi : elle ne rendrait rien, et en
+    /// cacherait une plus ancienne qui porte le suivi. Ne se demande que sur l'API qui n'a pas démarré : son verrou du dossier tient encore, et aucune copie
     /// automatique ne tourne. Ne lève rien d'autre que l'annulation.
     /// </summary>
     public async Task<RechercheDUneCopie> ChercherUneCopieAsync(EtatDeLaBase etat, CancellationToken annulation)
@@ -100,6 +101,12 @@ public sealed partial class RestaurationDeLaBase(
             try
             {
                 var (verdict, arret) = await RecopierEtVerifierAsync(demande, copieDeTravail, annulation);
+                if (verdict is not null && etat == EtatDeLaBase.Absente && await CopieDeLaBase.EstSansDonneeAsync(copieDeTravail, annulation))
+                {
+                    CopieSansDonneePassee(journal);
+                    continue;
+                }
+
                 if (verdict is not null)
                 {
                     CopieProposee(journal, copie.Sorte);
@@ -382,6 +389,9 @@ public sealed partial class RestaurationDeLaBase(
 
     [LoggerMessage(EventId = 56, Level = LogLevel.Warning, Message = "Restauration au lancement : une copie ne peut pas se proposer ({Motif}), la suivante s'essaie.")]
     private static partial void CopiePassee(ILogger journal, IssueDeLaRestauration motif);
+
+    [LoggerMessage(EventId = 59, Level = LogLevel.Information, Message = "Restauration au lancement : une copie sans aucune donnée ne se propose pas, la suivante s'essaie.")]
+    private static partial void CopieSansDonneePassee(ILogger journal);
 
     [LoggerMessage(EventId = 57, Level = LogLevel.Error, Message = "Restauration au lancement : aucune copie utilisable, sur {Copies} essayée(s).")]
     private static partial void AucuneCopieAProposer(ILogger journal, int copies);

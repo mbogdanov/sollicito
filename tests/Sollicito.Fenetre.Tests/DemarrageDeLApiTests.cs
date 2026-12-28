@@ -709,6 +709,37 @@ public sealed class DemarrageDeLApiTests : IDisposable
         SansReste();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Une_copie_sans_donnee_ne_se_propose_pas_a_la_place_d_une_base_disparue(bool unePleineAussi)
+    {
+        // Une réinstallation : la copie vide du premier lancement est plus récente que la copie pleine de la veille.
+        FaireDisparaitre();
+        if (!unePleineAussi)
+        {
+            File.Delete(Path.Combine(ParDefaut, DuJour(20)));
+        }
+
+        PoserLaCopie(DuJour(22), EcriteLe.AddDays(1), copie => Modifier(copie, "DELETE FROM Candidatures; DELETE FROM Entreprises"));
+
+        var api = Demarrer();
+
+        if (unePleineAussi)
+        {
+            Assert.Null(api);
+            Assert.Equal(
+                TextesDeLaRestauration.QuestionSansBase(LaDemande, TimeZoneInfo.Local, copiePlusRecenteNonLue: false, dossierChoisiIllisible: false),
+                Assert.Single(_dialogue.Questions));
+            return;
+        }
+
+        // Rien à rendre : une base vide s'ouvre, comme à une première installation.
+        Assert.NotNull(api);
+        await api.DisposeAsync();
+        Assert.Empty(_dialogue.Questions);
+    }
+
     [Fact]
     public void Une_base_disparue_suit_les_regles_d_une_base_abimee_pour_le_dossier_choisi_et_les_copies_non_lues()
     {
