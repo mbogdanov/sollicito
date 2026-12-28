@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using SQLitePCL;
+using Sollicito.Infrastructure.Persistance;
 
 namespace Sollicito.Infrastructure.Sauvegardes;
 
@@ -93,6 +94,47 @@ public static partial class CopieDeLaBase
         catch (SqliteException erreur) when (annulation.IsCancellationRequested)
         {
             throw new OperationCanceledException("La vérification de la copie a été interrompue.", erreur, annulation);
+        }
+        catch (SqliteException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Vrai si aucune table de ce fichier ne porte de ligne (ADR-0025), hors celles que tiennent SQLite et les migrations :
+    /// une base que rien n'a encore remplie. Les tables se lisent dans le schéma : celles d'une migration à venir comptent
+    /// d'office. Dans le doute, une table qui ne se lit pas par exemple, faux : la base passe pour remplie.
+    /// </summary>
+    public static async Task<bool> EstSansDonneeAsync(string fichier, CancellationToken annulation)
+    {
+        try
+        {
+            await using var connexion = new SqliteConnection(ChaineDeConnexion(fichier, SqliteOpenMode.ReadOnly));
+            await connexion.OpenAsync(annulation);
+            var tables = new List<string>();
+            await using (var commande = connexion.CreateCommand())
+            {
+                commande.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table'";
+                await using var lecture = await commande.ExecuteReaderAsync(annulation);
+                while (await lecture.ReadAsync(annulation))
+                {
+                    tables.Add(lecture.GetString(0));
+                }
+            }
+
+            foreach (var table in tables.Where(table => table is not ("__EFMigrationsHistory" or VerrouDesMigrations.Table) && !table.StartsWith("sqlite_", StringComparison.Ordinal)))
+            {
+                await using var commande = connexion.CreateCommand();
+                // Un nom de table ne se passe pas en paramètre : il s'écrit entre guillemets, les siens doublés.
+                commande.CommandText = $"SELECT EXISTS (SELECT 1 FROM \"{table.Replace("\"", "\"\"", StringComparison.Ordinal)}\")";
+                if ((long)(await commande.ExecuteScalarAsync(annulation))! != 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
         catch (SqliteException)
         {

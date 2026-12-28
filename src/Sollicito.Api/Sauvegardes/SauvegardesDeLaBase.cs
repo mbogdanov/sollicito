@@ -15,6 +15,8 @@ namespace Sollicito.Api.Sauvegardes;
 /// peut y écrire.</item>
 /// <item>Un dossier choisi qui manque n'est jamais recréé, et aucune copie ne part ailleurs : l'état le dit, jusqu'à la
 /// prochaine copie réussie. Seul le dossier par défaut, dans le dossier de données, se crée au besoin.</item>
+/// <item>Une base sans aucune donnée ne remplace ni n'efface aucune copie du jour de cette installation (ADR-0025) : elle
+/// vient d'une base disparue, ou d'une réinstallation. Sans aucune copie, elle fait la sienne.</item>
 /// <item>Les copies, les choix et la lecture du dossier passent un à un. L'état se tient en mémoire : le lire ne touche
 /// pas au dossier.</item>
 /// <item>Les journaux ne citent aucun chemin, ni celui d'un dossier, ni celui d'une copie : seulement ce qui s'est passé,
@@ -251,7 +253,8 @@ public sealed partial class SauvegardesDeLaBase
     // L'instant de la copie se relit sur son fichier, quand l'état se publie.
     private void ReussirLaCopie() => _echec = null;
 
-    // La copie du jour dans ce dossier, puis la rotation ; le motif de l'échec, ou rien si elle a réussi.
+    // La copie du jour dans ce dossier, puis la rotation ; le motif de l'échec, ou rien si elle a réussi. Une base sans aucune
+    // donnée laisse les copies du dossier telles quelles, et c'est une réussite.
     private async Task<MotifDEchec?> EssayerDeCopierAsync(string dossier, CancellationToken annulation)
     {
         string nomDuJour;
@@ -270,7 +273,18 @@ public sealed partial class SauvegardesDeLaBase
 
             await CopiesVerifiees.RetirerLesProvisoiresAsync(dossier, nom => NomsDesCopies.EstUnProvisoireDe(nom, _installation));
             nomDuJour = NomsDesCopies.DuJour(_installation, Aujourdhui);
-            await CopiesVerifiees.EcrireAsync(_base.Fichier, Path.Combine(dossier, nomDuJour), annulation);
+            // Lue sur la copie, un instantané de la base : une donnée enregistrée entre-temps ne se perdrait pas. L'avoir
+            // écrite et vérifiée prouve aussi qu'on peut écrire dans le dossier, qu'un choix adopte alors.
+            var enPlace = await CopiesVerifiees.EcrireAsync(
+                _base.Fichier,
+                Path.Combine(dossier, nomDuJour),
+                annulation,
+                renoncer: async (copie, jeton) => GardeDesCopiesDuJour(dossier) && await CopieDeLaBase.EstSansDonneeAsync(copie, jeton));
+            if (!enPlace)
+            {
+                CopiesGardeesTellesQuelles(_journal);
+                return null;
+            }
         }
         catch (Exception erreur) when (erreur is not OperationCanceledException)
         {
@@ -296,6 +310,10 @@ public sealed partial class SauvegardesDeLaBase
         CopieFaite(_journal, effacees);
         return null;
     }
+
+    // Un dossier qui ne se liste pas en garde peut-être.
+    private bool GardeDesCopiesDuJour(string dossier) =>
+        LireLesNoms(dossier) is not { } noms || PlanDesCopies.CopiesDuJour(noms, _installation).Count > 0;
 
     // Lit le réglage du dossier une fois, au premier usage.
     private void Charger()
@@ -595,6 +613,9 @@ public sealed partial class SauvegardesDeLaBase
 
     [LoggerMessage(EventId = 30, Level = LogLevel.Information, Message = "Copie du jour faite ; {Effacees} copie(s) ancienne(s) effacée(s) par la rotation.")]
     private static partial void CopieFaite(ILogger journal, int effacees);
+
+    [LoggerMessage(EventId = 29, Level = LogLevel.Information, Message = "La base ne porte aucune donnée : les copies du jour gardées restent telles quelles.")]
+    private static partial void CopiesGardeesTellesQuelles(ILogger journal);
 
     [LoggerMessage(EventId = 31, Level = LogLevel.Warning, Message = "Copie du jour manquée ({Motif}).")]
     private static partial void CopieManquee(ILogger journal, string motif);

@@ -21,13 +21,16 @@ public static class CopiesVerifiees
     /// Copie la base dans <paramref name="destination"/>, son nom final, une fois la copie vérifiée par
     /// <paramref name="verifier"/>, <see cref="CopieDeLaBase.EstSaineAsync"/> par défaut. Une copie qui ne se vérifie pas
     /// lève <see cref="InvalidDataException"/>, et une copie annulée <see cref="OperationCanceledException"/>, même
-    /// vérifiée : ni l'une ni l'autre ne touche à la destination.
+    /// vérifiée : ni l'une ni l'autre ne touche à la destination. <paramref name="renoncer"/> lit la copie une fois
+    /// vérifiée : s'il rend vrai, elle s'efface au lieu de prendre son nom, et rien d'autre ne change.
     /// </summary>
-    public static async Task EcrireAsync(
+    /// <returns>Vrai si la copie a pris son nom ; faux si elle y a renoncé.</returns>
+    public static async Task<bool> EcrireAsync(
         string baseSource,
         string destination,
         CancellationToken annulation,
-        Func<string, CancellationToken, Task<bool>>? verifier = null)
+        Func<string, CancellationToken, Task<bool>>? verifier = null,
+        Func<string, CancellationToken, Task<bool>>? renoncer = null)
     {
         verifier ??= CopieDeLaBase.EstSaineAsync;
         var dossier = Path.GetDirectoryName(destination)
@@ -41,9 +44,15 @@ public static class CopiesVerifiees
                 throw new InvalidDataException("La copie ne se relit pas comme une base saine.");
             }
 
+            if (renoncer is not null && await renoncer(provisoire, annulation))
+            {
+                return false;
+            }
+
             // Une copie annulée, même saine, ne remplace pas celle d'avant, reprises du renommage comprises : celle d'une
             // fermeture abandonnée la laisse.
             await ReessayerAsync(() => File.Move(provisoire, destination, overwrite: true), annulation);
+            return true;
         }
         finally
         {

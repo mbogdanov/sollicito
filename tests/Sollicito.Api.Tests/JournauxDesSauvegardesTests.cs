@@ -152,6 +152,7 @@ public sealed class JournauxDesSauvegardesTests : IAsyncLifetime
         await using (var api = await LancerSurAsync(donnees, new HorlogeDeTest(), ToutJournaliser))
         {
             await api.AttendreLaPremiereVerificationAsync();
+            await api.EnregistrerAvecSuccesAsync(Donnee, Donnee, "2026-11-02T10:00");
             _installations.Add(api.Sauvegardes().Installation);
             var parDefaut = new DossierDeLaBase(donnees).DossierDesSauvegardes;
 

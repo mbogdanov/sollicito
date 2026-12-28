@@ -102,6 +102,7 @@ public sealed class CopiesDuJourTests : IAsyncLifetime
         await using (var premier = await LancerSurAsync(_dossier, new HorlogeDeTest()))
         {
             await premier.AttendreLaPremiereVerificationAsync();
+            await premier.EnregistrerAvecSuccesAsync("Lumière Verte SA", "Comptable", "2026-11-02T10:00");
             copie = Path.Combine(ParDefaut, premier.CopieDuJour(Le18));
         }
 
@@ -129,6 +130,11 @@ public sealed class CopiesDuJourTests : IAsyncLifetime
             await using (var api = await LancerSurAsync(_dossier, new HorlogeDeTest(), builder => builder.ConfigureLogging(journaux => journaux.AddProvider(capture))))
             {
                 await api.AttendreLaPremiereVerificationAsync();
+
+                if (lancement == 1)
+                {
+                    await api.EnregistrerAvecSuccesAsync("Lumière Verte SA", "Comptable", "2026-11-02T10:00");
+                }
             }
 
             var apresLArret = CopiesFaites();
@@ -147,6 +153,7 @@ public sealed class CopiesDuJourTests : IAsyncLifetime
         var horloge = new HorlogeAMinuterie(new DateTimeOffset(2026, 11, 18, 22, 30, 0, TimeSpan.Zero));
         await using var api = await LancerSurAsync(_dossier, horloge);
         await api.AttendreLaPremiereVerificationAsync();
+        await api.EnregistrerAvecSuccesAsync("Lumière Verte SA", "Comptable", "2026-11-02T10:00");
         Assert.Equal([api.CopieDuJour(Le18)], Fichiers(ParDefaut));
         Assert.Equal(TimeSpan.FromHours(1), SauvegardesDeLaBase.PeriodeDesVerifications);
 
@@ -163,6 +170,7 @@ public sealed class CopiesDuJourTests : IAsyncLifetime
     {
         await using var api = await LancerSurAsync(_dossier, new HorlogeDeTest());
         await api.AttendreLaPremiereVerificationAsync();
+        await api.EnregistrerAvecSuccesAsync("Lumière Verte SA", "Comptable", "2026-11-02T10:00");
         var installation = api.Sauvegardes().Installation;
         // Huit jours d'avant, un autre poste, une copie d'avant une mise à jour, et des fichiers de l'utilisateur.
         string[] etrangers =
@@ -188,6 +196,7 @@ public sealed class CopiesDuJourTests : IAsyncLifetime
     {
         await using var api = await LancerSurAsync(_dossier, new HorlogeDeTest());
         await api.AttendreLaPremiereVerificationAsync();
+        await api.EnregistrerAvecSuccesAsync("Lumière Verte SA", "Comptable", "2026-11-02T10:00");
         var installation = api.Sauvegardes().Installation;
         var anciennes = Enumerable.Range(1, 8).Select(jour => NomsDesCopies.DuJour(installation, new DateOnly(2026, 11, jour))).ToArray();
         foreach (var nom in anciennes)
@@ -214,6 +223,7 @@ public sealed class CopiesDuJourTests : IAsyncLifetime
         await using (var api = await LancerSurAsync(_dossier, new HorlogeDeTest()))
         {
             await api.AttendreLaPremiereVerificationAsync();
+            await api.EnregistrerAvecSuccesAsync("Lumière Verte SA", "Comptable", "2026-11-02T10:00");
             hier = Path.Combine(ParDefaut, NomsDesCopies.DuJour(api.Sauvegardes().Installation, new DateOnly(2026, 11, 17)));
             File.Copy(Path.Combine(ParDefaut, api.CopieDuJour(Le18)), hier);
             var copie = Path.Combine(ParDefaut, api.CopieDuJour(Le18));

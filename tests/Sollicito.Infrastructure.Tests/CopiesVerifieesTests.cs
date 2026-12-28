@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Sollicito.Infrastructure.Persistance;
 using Sollicito.Infrastructure.Sauvegardes;
 
 namespace Sollicito.Infrastructure.Tests;
@@ -47,6 +49,62 @@ public sealed class CopiesVerifieesTests : IDisposable
         await CopiesVerifiees.EcrireAsync(Source, copie, TestContext.Current.CancellationToken);
 
         Assert.True(await CopieDeLaBase.EstSaineAsync(copie, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Une_copie_qui_renonce_a_son_nom_laisse_celle_d_avant_et_aucun_reste()
+    {
+        var destination = Path.Combine(_dossier, "copies", "copie.db");
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        await File.WriteAllTextAsync(destination, "la copie d'avant", TestContext.Current.CancellationToken);
+        var saine = false;
+
+        Assert.False(await CopiesVerifiees.EcrireAsync(Source, destination, TestContext.Current.CancellationToken, renoncer: async (provisoire, annulation) =>
+        {
+            saine = await CopieDeLaBase.EstSaineAsync(provisoire, annulation);
+            return true;
+        }));
+
+        Assert.True(saine);
+        Assert.Equal("la copie d'avant", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+        Assert.Equal([destination], Directory.EnumerateFiles(Path.GetDirectoryName(destination)!));
+        Assert.True(await CopiesVerifiees.EcrireAsync(Source, destination, TestContext.Current.CancellationToken, renoncer: (_, _) => Task.FromResult(false)));
+        Assert.True(await CopieDeLaBase.EstSaineAsync(destination, TestContext.Current.CancellationToken));
+    }
+
+    // Une base est sans donnée quand aucune table ne porte de ligne, celles de SQLite et des migrations mises à part.
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("INSERT INTO Offres (Source, Empreinte, Poste, PosteNormalise, AjouteeLe, Texte) VALUES ('Collee', 'e', 'Comptable', 'comptable', '2026-11-02 09:00:00', 't')", false)]
+    [InlineData("INSERT INTO Entreprises (Nom, Cle) VALUES ('Atelier Azur fictif', 'atelier azur fictif')", false)]
+    // Vidée, une table à numéro croissant laisse une ligne dans sqlite_sequence.
+    [InlineData("CREATE TABLE \"Une \"\"autre\"\" table\" (Id INTEGER PRIMARY KEY AUTOINCREMENT); INSERT INTO \"Une \"\"autre\"\" table\" DEFAULT VALUES; DELETE FROM \"Une \"\"autre\"\" table\"", true)]
+    [InlineData("INSERT INTO __EFMigrationsLock (Id, Timestamp) VALUES (1, '2026-11-19 12:00:00+00:00')", true)]
+    public async Task Une_base_de_Sollicito_est_sans_donnee_tant_qu_aucune_table_ne_porte_de_ligne(string? instruction, bool attendu)
+    {
+        var fichier = Path.Combine(_dossier, "sollicito.db");
+        var options = new DbContextOptionsBuilder<BaseDeSollicito>().UseSqlite(CopieDeLaBase.ChaineDeConnexion(fichier, SqliteOpenMode.ReadWriteCreate)).Options;
+        await using (var baseDeSollicito = new BaseDeSollicito(options))
+        {
+            await baseDeSollicito.Database.MigrateAsync(TestContext.Current.CancellationToken);
+        }
+
+        if (instruction is not null)
+        {
+            using var connexion = Ouvrir(fichier, SqliteOpenMode.ReadWrite);
+            Executer(connexion, instruction);
+        }
+
+        Assert.Equal(attendu, await CopieDeLaBase.EstSansDonneeAsync(fichier, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Un_fichier_qui_ne_se_lit_pas_ne_passe_pas_pour_sans_donnee()
+    {
+        var fichier = Path.Combine(_dossier, "illisible.db");
+        await File.WriteAllTextAsync(fichier, "ce n'est pas une base SQLite, et ce texte est assez long pour qu'elle le voie : " + new string('x', 200), TestContext.Current.CancellationToken);
+
+        Assert.False(await CopieDeLaBase.EstSansDonneeAsync(fichier, TestContext.Current.CancellationToken));
     }
 
     [Fact]
