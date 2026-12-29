@@ -834,6 +834,43 @@ public sealed class DemarrageDeLApiTests : IDisposable
         RienNeFuit(BaseDisparueAuJournal);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Une_copie_disparue_ou_reecrite_pendant_la_recherche_est_non_lue_et_la_suivante_se_propose(bool disparue)
+    {
+        FaireDisparaitre();
+        PoserLaCopie(DuJour(22), EcriteLe.AddDays(1));
+        var recente = Path.Combine(ParDefaut, DuJour(22));
+        // La clé se débranche, ou un autre programme réécrit la copie, juste après sa recopie.
+        var passages = 0;
+        _etapes.Regarder = etape =>
+        {
+            if (etape != EtapeDeLaRestauration.CopieDeTravailEcrite || passages++ > 0)
+            {
+                return;
+            }
+
+            if (disparue)
+            {
+                File.Delete(recente);
+            }
+            else
+            {
+                File.SetLastWriteTimeUtc(recente, EcriteLe.AddDays(2));
+            }
+        };
+
+        Assert.Null(Demarrer());
+
+        Assert.Equal(
+            TextesDeLaRestauration.QuestionSansBase(LaDemande, TimeZoneInfo.Local, copiePlusRecenteNonLue: true, dossierChoisiIllisible: false),
+            Assert.Single(_dialogue.Questions));
+        Assert.Equal([(true, true)], _dialogue.Boutons);
+        SansReste();
+        RienNeFuit(BaseDisparueAuJournal);
+    }
+
     [Fact]
     public void Une_base_restauree_qui_disparait_avant_le_second_demarrage_ne_se_refait_pas_vide()
     {

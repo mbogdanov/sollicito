@@ -115,7 +115,10 @@ public sealed partial class RestaurationDeLaBase(
                 }
 
                 CopiePassee(journal, arret!.Value);
-                nonLues |= arret == IssueDeLaRestauration.Impossible;
+                // Base disparue, « Restaurer » peut être le bouton par défaut : une copie partie ou réécrite entre la liste et sa
+                // lecture, une clé débranchée par exemple, compte alors comme non lue (ADR-0025).
+                nonLues |= arret == IssueDeLaRestauration.Impossible
+                    || (etat == EtatDeLaBase.Absente && arret is IssueDeLaRestauration.Introuvable or IssueDeLaRestauration.Changee);
             }
             catch (SqliteException erreur)
             {
