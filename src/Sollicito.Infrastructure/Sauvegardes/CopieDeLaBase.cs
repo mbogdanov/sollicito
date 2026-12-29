@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using SQLitePCL;
+using Sollicito.Infrastructure.Persistance;
 
 namespace Sollicito.Infrastructure.Sauvegardes;
 
@@ -101,6 +102,40 @@ public static partial class CopieDeLaBase
     }
 
     /// <summary>
+    /// Vrai si aucune table de ce fichier ne porte de ligne (ADR-0025), hors celles que tiennent SQLite et les migrations :
+    /// une base que rien n'a encore remplie. Les tables se lisent dans le schéma : celles d'une migration à venir comptent
+    /// d'office. Un fichier qui ne se lit pas lève son erreur : il ne passe ni pour vide, ni pour rempli.
+    /// </summary>
+    public static async Task<bool> EstSansDonneeAsync(string fichier, CancellationToken annulation)
+    {
+        await using var connexion = new SqliteConnection(ChaineDeConnexion(fichier, SqliteOpenMode.ReadOnly));
+        await connexion.OpenAsync(annulation);
+        var tables = new List<string>();
+        await using (var commande = connexion.CreateCommand())
+        {
+            commande.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table'";
+            await using var lecture = await commande.ExecuteReaderAsync(annulation);
+            while (await lecture.ReadAsync(annulation))
+            {
+                tables.Add(lecture.GetString(0));
+            }
+        }
+
+        foreach (var table in tables.Where(table => table is not ("__EFMigrationsHistory" or VerrouDesMigrations.Table) && !table.StartsWith("sqlite_", StringComparison.Ordinal)))
+        {
+            await using var commande = connexion.CreateCommand();
+            // Un nom de table ne se passe pas en paramètre : il s'écrit entre guillemets, les siens doublés.
+            commande.CommandText = $"SELECT EXISTS (SELECT 1 FROM \"{table.Replace("\"", "\"\"", StringComparison.Ordinal)}\")";
+            if ((long)(await commande.ExecuteScalarAsync(annulation))! != 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// Remplace le contenu de la base <paramref name="baseDestination"/> par celui de <paramref name="baseSource"/>, par
     /// l'API de sauvegarde de SQLite : en une transaction de la base, qui garde son mode de journal, et qui ne se valide
     /// qu'une fois la dernière page copiée. La copie avance par tranches de pages ; <paramref name="apresUneTranche"/>,
@@ -151,6 +186,31 @@ public static partial class CopieDeLaBase
         {
             SqliteException.ThrowExceptionForRC(code, destination.Handle);
         }
+    }
+
+    /// <summary>
+    /// Met la copie de travail vérifiée à la place d'une base qui n'existe plus (ADR-0025) : poussée sur le disque, elle prend
+    /// le nom de la base par un seul renommage, qui ne remplace jamais un fichier. Un arrêt laisse donc la base absente, ou
+    /// entière. Les journaux restés d'une base disparue s'effacent juste avant : SQLite les rejouerait sur la copie. Si la
+    /// base est réapparue entre-temps, l'erreur se lève, et ni elle ni ses journaux ne changent.
+    /// <paramref name="avantLeRenommage"/> voit les journaux effacés, et la base encore absente. La copie garde le mode de
+    /// journal d'une copie : le lancement qui suit la met en WAL.
+    /// </summary>
+    public static async Task PrendreLaPlaceDUneBaseAbsenteAsync(string copieDeTravail, string baseAbsente, Action? avantLeRenommage = null)
+    {
+        await CopiesBrutes.ForcerSurLeDisqueAsync(copieDeTravail, CancellationToken.None);
+        if (File.Exists(baseAbsente))
+        {
+            throw new IOException("La base est réapparue : elle ne se remplace pas.");
+        }
+
+        foreach (var suffixe in new[] { "-journal", "-wal", "-shm" })
+        {
+            await CopiesVerifiees.ReessayerAsync(() => File.Delete(baseAbsente + suffixe));
+        }
+
+        avantLeRenommage?.Invoke();
+        await CopiesVerifiees.ReessayerAsync(() => File.Move(copieDeTravail, baseAbsente, overwrite: false));
     }
 
     // Une tranche de 8 pages, soit 32 Kio avec les pages de 4 Kio de la base : même une base neuve, d'une vingtaine de

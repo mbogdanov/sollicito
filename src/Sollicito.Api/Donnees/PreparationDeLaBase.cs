@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using SQLitePCL;
+using Sollicito.Api.Sauvegardes;
 using Sollicito.Infrastructure.Persistance;
 using Sollicito.Infrastructure.Sauvegardes;
 
@@ -18,12 +19,16 @@ namespace Sollicito.Api.Donnees;
 /// <item>Sans migration en attente, rien n'est copié.</item>
 /// </list>
 /// Un échec sur une base abîmée lève <see cref="BaseAbimee"/> : la fenêtre propose alors de restaurer une copie (#96).
+/// Une base disparue, dont des copies sont gardées ou dont le dossier choisi ne se lit pas, lève <see cref="BaseDisparue"/> si
+/// la fenêtre l'a demandé (<see cref="SignalDUneBaseDisparue"/>, ADR-0025), avant que rien ne soit créé.
 /// L'échec arrête le lancement, sans que son message ne cite un chemin, ni que l'erreur relancée ne garde celle
 /// d'origine, que l'hôte écrirait en entier (#80, point 1). Le verrou du dossier se rend à l'arrêt de l'API.
 /// </summary>
 internal sealed partial class PreparationDeLaBase(
     IServiceScopeFactory portees,
     DossierDeLaBase dossier,
+    SignalDUneBaseDisparue signal,
+    SauvegardesDeLaBase sauvegardes,
     ILogger<PreparationDeLaBase> journal) : IHostedLifecycleService, IDisposable
 {
     private VerrouDeLInstance? _verrou;
@@ -41,10 +46,22 @@ internal sealed partial class PreparationDeLaBase(
                 RestesRetires(journal, restes);
             }
 
+            // Un fichier de zéro octet ne porte rien, et vaut une base disparue (ADR-0025) : Sollicito le crée lui-même, à la
+            // requête qui suit, quand la base est effacée pendant qu'il est ouvert. SQLite n'en rejoue aucun journal.
+            if (new FileInfo(dossier.Fichier) is { Exists: true, Length: 0 })
+            {
+                await CopiesVerifiees.ReessayerAsync(() => File.Delete(dossier.Fichier), cancellationToken);
+            }
+
             await using var portee = portees.CreateAsyncScope();
             var baseDeDonnees = portee.ServiceProvider.GetRequiredService<BaseDeSollicito>().Database;
             if (!File.Exists(dossier.Fichier))
             {
+                if (signal.Actif && await sauvegardes.CopiesAProposerAuLancementAsync(cancellationToken) is { Copies.Count: > 0 } or { DossierChoisiIllisible: true })
+                {
+                    throw new BaseDisparue();
+                }
+
                 // Une base neuve : rien à copier, aucun verrou abandonné. Les migrations la créent elles-mêmes, en mode
                 // WAL ; ouverte avant elles, la base existerait déjà, vide, et resterait dans le mode par défaut.
                 await baseDeDonnees.MigrateAsync(cancellationToken);
@@ -73,6 +90,11 @@ internal sealed partial class PreparationDeLaBase(
         catch (BaseDejaOuverte)
         {
             DejaOuverte(journal);
+            throw;
+        }
+        catch (BaseDisparue)
+        {
+            BaseDeDonneesDisparue(journal);
             throw;
         }
         catch (MiseAJourDeLaBaseEchouee echec)
@@ -166,6 +188,9 @@ internal sealed partial class PreparationDeLaBase(
 
     [LoggerMessage(EventId = 17, Level = LogLevel.Error, Message = "La base de données est abîmée : le lancement s'arrête sur elle.")]
     private static partial void BaseDeDonneesAbimee(ILogger journal);
+
+    [LoggerMessage(EventId = 18, Level = LogLevel.Error, Message = "La base de données a disparu : le lancement s'arrête avant d'en créer une vide.")]
+    private static partial void BaseDeDonneesDisparue(ILogger journal);
 
     [LoggerMessage(EventId = 16, Level = LogLevel.Warning, Message = "Restes d'un arrêt brutal retirés du dossier de données : {Restes} reste(s).")]
     private static partial void RestesRetires(ILogger journal, int restes);

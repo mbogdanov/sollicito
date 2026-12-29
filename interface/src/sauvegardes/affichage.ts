@@ -51,20 +51,34 @@ export const ANNONCES_DE_LA_RESTAURATION: Record<Exclude<IssueDeLaRestauration, 
   impossible: "La restauration n'a pas pu se faire : votre base n'a pas changé. Vérifiez la place libre sur le disque, puis réessayez.",
 };
 
+/** Ce que dit l'écran quand une base vide laisse les copies du dossier telles quelles : aucune copie ne s'est faite. */
+const COPIES_GARDEES = "Votre base est vide : vos copies ont été gardées telles quelles.";
+const DOSSIER_CHANGE_COPIES_GARDEES = "Dossier des sauvegardes changé. Votre base est vide : les copies déjà présentes n'ont pas changé.";
+
 /** Ce que dit l'écran après le choix d'un dossier, selon l'issue que l'hôte rend. */
-export const ANNONCES_DU_CHOIX: Record<IssueDuChoixDuDossier, string> = {
+const ANNONCES_DU_CHOIX: Record<IssueDuChoixDuDossier, string> = {
   choisi: "Dossier des sauvegardes changé : une copie vient d'y être faite. Les copies de l'ancien dossier y restent.",
   annule: "Le dossier des sauvegardes n'a pas changé.",
   refuse: "Sollicito n'a pas pu faire de copie dans ce dossier : le dossier des sauvegardes n'a pas changé.",
   occupe: "Sollicito est occupé : réessayez dans un instant. Le dossier des sauvegardes n'a pas changé.",
 };
 
-/** L'annonce d'un retour au dossier par défaut réussi. */
-export const ANNONCE_DU_RETOUR =
-  "Retour au dossier par défaut : une copie vient d'y être faite. Les copies de l'ancien dossier y restent.";
+/** L'annonce après le choix d'un dossier : son issue, et l'état relu après elle. */
+export function annonceDuChoix(issue: IssueDuChoixDuDossier, etat: EtatDesSauvegardes): string {
+  return issue === "choisi" && etat.copiesGardeesTellesQuelles ? DOSSIER_CHANGE_COPIES_GARDEES : ANNONCES_DU_CHOIX[issue];
+}
 
-/** L'annonce d'une copie du jour refaite à la demande. */
-export const ANNONCE_DE_LA_COPIE = "Copie du jour faite.";
+/** L'annonce d'un retour au dossier par défaut réussi. */
+export function annonceDuRetour(etat: EtatDesSauvegardes): string {
+  return etat.copiesGardeesTellesQuelles
+    ? DOSSIER_CHANGE_COPIES_GARDEES
+    : "Retour au dossier par défaut : une copie vient d'y être faite. Les copies de l'ancien dossier y restent.";
+}
+
+/** L'annonce d'une copie du jour demandée, et réussie. */
+export function annonceDeLaCopie(etat: EtatDesSauvegardes): string {
+  return etat.copiesGardeesTellesQuelles ? COPIES_GARDEES : "Copie du jour faite.";
+}
 
 /**
  * Ce que l'alerte des sauvegardes dit, ou rien si tout va bien : depuis quand aucune copie n'a réussi, et quoi faire ; ou

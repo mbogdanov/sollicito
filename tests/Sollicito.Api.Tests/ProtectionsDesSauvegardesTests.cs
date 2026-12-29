@@ -134,10 +134,12 @@ public sealed class ProtectionsDesSauvegardesTests : IAsyncLifetime
         Assert.NotNull(retour["responses"]!["409"]);
     }
 
-    // Après la copie du lancement : l'empreinte des copies du dossier par défaut, et le réglage absent.
+    // Après la copie du lancement : l'empreinte des copies du dossier par défaut, et le réglage absent. La base porte une
+    // candidature : vide, elle ne changerait aucune copie, et une requête admise à tort ne se verrait pas (ADR-0025).
     private async Task<string> ApresLeLancementAsync(ApiLancee api)
     {
         await api.AttendreLaPremiereVerificationAsync();
+        await api.EnregistrerAvecSuccesAsync("Lumière Verte SA", "Comptable", "2026-11-02T10:00");
         return Empreinte(api);
     }
 

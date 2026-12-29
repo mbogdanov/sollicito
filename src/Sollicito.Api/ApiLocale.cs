@@ -151,6 +151,7 @@ public static class ApiLocale
 
         // La base, créée ou mise à jour au lancement, après les contrôles de l'écoute et avant que Kestrel n'écoute.
         builder.Services.AjouterLaBase(new DossierDeLaBase(dossierDeDonnees));
+        builder.Services.AddSingleton<SignalDUneBaseDisparue>();
         builder.Services.AddHostedService<PreparationDeLaBase>();
         builder.Services.AddSingleton(TimeProvider.System);
         // Les copies du jour (#26), une fois la base prête : leur dossier se lit dans celui de la base, au premier usage.

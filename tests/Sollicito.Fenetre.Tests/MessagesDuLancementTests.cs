@@ -67,6 +67,7 @@ public sealed class MessagesDuLancementTests
     {
         Assert.Equal("Votre base est abîmée et ne s'ouvre plus. Sollicito n'a trouvé aucune sauvegarde utilisable et n'a rien changé.", MessagesDuLancement.AucuneCopieUtilisable);
         Assert.Equal("La restauration n'a pas pu se faire : votre base n'a pas changé. Si le disque est plein, libérez de la place, puis relancez Sollicito.", MessagesDuLancement.RestaurationImpossible);
+        Assert.Equal("La restauration n'a pas pu se faire. Sollicito n'a changé aucune de vos copies. Si le disque est plein, libérez de la place, puis relancez Sollicito.", MessagesDuLancement.RestaurationSansBaseImpossible);
         Assert.Equal("Votre base a été restaurée, mais Sollicito n'a pas pu s'ouvrir. Relancez-le.", MessagesDuLancement.RestaureeSansOuverture);
         Assert.Equal("Message.", MessagesDuLancement.AvecLeDossierChoisi("Message.", dossierChoisiIllisible: false));
         Assert.Equal(
@@ -82,6 +83,14 @@ public sealed class MessagesDuLancementTests
         Assert.True(MessagesDuLancement.EstUneBaseAbimee(new AggregateException(new IOException("autre"), new BaseAbimee())));
         Assert.False(MessagesDuLancement.EstUneBaseAbimee(new BaseDejaOuverte()));
         Assert.False(MessagesDuLancement.EstUneBaseAbimee(new MiseAJourDeLaBaseEchouee(RaisonDeLEchec.CopieDAvant, "SqliteException")));
+    }
+
+    [Fact]
+    public void Seule_une_base_disparue_se_dit_disparue()
+    {
+        Assert.True(MessagesDuLancement.EstUneBaseDisparue(new AggregateException(new IOException("autre"), new BaseDisparue())));
+        Assert.False(MessagesDuLancement.EstUneBaseDisparue(new BaseAbimee()));
+        Assert.False(MessagesDuLancement.EstUneBaseAbimee(new BaseDisparue()));
     }
 
     [Fact]

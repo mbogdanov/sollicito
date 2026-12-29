@@ -38,6 +38,12 @@ public enum EtatDeLaBase
 
     /// <summary>La base est abîmée : la copie d'avant sera brute, ses fichiers tels quels, et ne se restaurera pas.</summary>
     Abimee,
+
+    /// <summary>
+    /// La base n'existe plus, au lancement (ADR-0025) : il n'y a rien à copier d'abord, et la copie de travail en prend la
+    /// place.
+    /// </summary>
+    Absente,
 }
 
 /// <summary>
@@ -57,7 +63,7 @@ public sealed record DemandeDeRestauration(string Copie, string Nom, LieuDUneCop
 /// <param name="Refus">Le motif du refus, sinon.</param>
 public sealed record PreparationDeLaRestauration(DemandeDeRestauration? Demande, IssueDeLaRestauration? Refus);
 
-/// <summary>Ce que donne la recherche d'une copie au lancement, quand la base ne s'ouvre plus (#96, ADR-0024).</summary>
+/// <summary>Ce que donne la recherche d'une copie au lancement, quand la base ne s'ouvre plus (#96, ADR-0024) ou a disparu (ADR-0025).</summary>
 /// <param name="Demande">La restauration à proposer : la copie la plus récente qui se vérifie ; <c>null</c> s'il n'y en a aucune.</param>
 /// <param name="CopiesNonLues">Vrai si une copie au moins, plus récente que la proposée s'il y en a une, n'a pas pu se lire ni se vérifier : place qui manque, support en erreur, délai dépassé.</param>
 /// <param name="DossierChoisiIllisible">Vrai si le dossier choisi pour les copies, ou le réglage qui le nomme, n'a pas pu se lire : une copie plus récente s'y trouve peut-être.</param>
@@ -69,7 +75,9 @@ public sealed record RechercheDUneCopie(DemandeDeRestauration? Demande, bool Cop
 /// </summary>
 public enum IssueDeLaRestauration
 {
-    /// <summary>La base est remplacée par la copie ; la copie d'avant est gardée, et se restaure.</summary>
+    /// <summary>
+    /// La base est remplacée par la copie ; la copie d'avant est gardée, et se restaure. Une base absente n'en a pas.
+    /// </summary>
     Restauree,
 
     /// <summary>La base abîmée est remplacée par la copie ; ses fichiers sont gardés tels quels, sans se restaurer.</summary>
@@ -124,7 +132,10 @@ public enum EtapeDeLaRestauration
     /// <summary>La copie d'avant porte son nom final.</summary>
     CopieDAvantFaite,
 
-    /// <summary>Le remplacement a copié une première tranche de pages : sa transaction est ouverte.</summary>
+    /// <summary>
+    /// Le remplacement a copié une première tranche de pages : sa transaction est ouverte. Pour une base absente, les
+    /// journaux orphelins sont effacés, et la copie de travail n'a pas encore pris sa place.
+    /// </summary>
     PendantLeRemplacement,
 
     /// <summary>Le remplacement est validé, avant la réouverture de la porte.</summary>

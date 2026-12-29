@@ -3,10 +3,10 @@ import type { ClientDeLApi, CopieGardee, EtatDesSauvegardes } from "../api/clien
 import { afficherLInstant } from "../candidatures/affichage.ts";
 import type { IssueDeLaRestauration, IssueDuChoixDuDossier } from "../hote/canalDeLHote.ts";
 import {
-  ANNONCE_DE_LA_COPIE,
-  ANNONCE_DU_RETOUR,
   ANNONCES_DE_LA_RESTAURATION,
-  ANNONCES_DU_CHOIX,
+  annonceDeLaCopie,
+  annonceDuChoix,
+  annonceDuRetour,
   ATTENTE_DE_LA_CONFIRMATION,
   afficherLaDateDUneCopie,
   LIBELLES_DES_SORTES,
@@ -111,21 +111,22 @@ export function SectionDesSauvegardes({
   const choisir = () =>
     agir(async () => {
       const issue = await choisirLeDossier!();
-      return { etat: await client.lireLesSauvegardes(), annonce: ANNONCES_DU_CHOIX[issue] };
+      const etat = await client.lireLesSauvegardes();
+      return { etat, annonce: annonceDuChoix(issue, etat) };
     });
 
   const revenir = () =>
     agir(async () => {
       const resultat = await client.revenirAuDossierParDefaut();
       return resultat.issue === "fait"
-        ? { etat: resultat.etat, annonce: ANNONCE_DU_RETOUR }
+        ? { etat: resultat.etat, annonce: annonceDuRetour(resultat.etat) }
         : { etat: await client.lireLesSauvegardes(), annonce: resultat.motif };
     });
 
   const sauvegarder = () =>
     agir(async () => {
       const etat = await client.sauvegarderMaintenant();
-      return { etat, annonce: etat.echec === null ? ANNONCE_DE_LA_COPIE : undefined };
+      return { etat, annonce: etat.echec === null ? annonceDeLaCopie(etat) : undefined };
     });
 
   const restaurerLaCopie = (copie: CopieGardee) =>

@@ -8,7 +8,8 @@ namespace Sollicito.Infrastructure.Tests;
 /// Le remplacement du contenu d'une base par l'API de sauvegarde de SQLite, par tranches de pages (#28, ADR-0012) : une
 /// seule transaction de la base, que SQLite ne valide qu'à la dernière tranche ; une erreur entre deux tranches la
 /// défait. Il écrit aussi par-dessus une base abîmée, dont les fichiers se gardent d'abord tels quels, même quand son
-/// en-tête ne se lit plus ou que son fichier est tronqué (#96, ADR-0024). Dossier temporaire ; données fictives.
+/// en-tête ne se lit plus ou que son fichier est tronqué (#96, ADR-0024). Une base absente, elle, laisse sa place à la copie
+/// par un seul renommage (ADR-0025). Dossier temporaire ; données fictives.
 /// </summary>
 public sealed class RemplacementDeLaBaseTests : IDisposable
 {
@@ -100,6 +101,114 @@ public sealed class RemplacementDeLaBaseTests : IDisposable
         Assert.Equal("0", Lire(apresArret, "SELECT COUNT(*) FROM Candidatures WHERE Poste LIKE 'Poste fictif restauré%'"));
         // Le témoin : le remplacement, validé, a bien changé la base.
         Assert.Equal("20000", Compter(Base));
+    }
+
+    [Fact]
+    public async Task Une_copie_prend_la_place_d_une_base_absente_sans_rejouer_son_journal_orphelin()
+    {
+        var absente = Path.Combine(_dossier, "absente", "sollicito.db");
+        Directory.CreateDirectory(Path.GetDirectoryName(absente)!);
+        using (var connexion = new SqliteConnection(CopieDeLaBase.ChaineDeConnexion(Base, SqliteOpenMode.ReadWrite)))
+        {
+            connexion.Open();
+            Executer(connexion, "PRAGMA wal_autocheckpoint = 0");
+            Executer(connexion, "UPDATE Candidatures SET Poste = 'Du journal orphelin'");
+            CopierOuvert(Base + "-wal", absente + "-wal");
+        }
+
+        var copie = await File.ReadAllBytesAsync(Source, TestContext.Current.CancellationToken);
+        var journauxAuRenommage = new List<string>();
+
+        await CopieDeLaBase.PrendreLaPlaceDUneBaseAbsenteAsync(Source, absente, () => journauxAuRenommage.AddRange(Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(absente)!)));
+
+        // Au moment du renommage, plus aucun journal, et pas encore de base.
+        Assert.Empty(journauxAuRenommage);
+        Assert.False(File.Exists(Source));
+        Assert.Equal(copie, await File.ReadAllBytesAsync(absente, TestContext.Current.CancellationToken));
+        Assert.Equal("300", Compter(absente));
+        Assert.Equal("0", Lire(absente, "SELECT COUNT(*) FROM Candidatures WHERE Poste = 'Du journal orphelin'"));
+    }
+
+    [Theory]
+    [InlineData("-wal")]
+    [InlineData("-journal")]
+    public void SQLite_ne_rejoue_aucun_journal_sur_un_fichier_de_zero_octet(string journal)
+    {
+        // Effacer un tel fichier ne perd donc rien de plus : son journal n'y rendrait aucune donnée.
+        var vide = Path.Combine(_dossier, "vide.db");
+        File.WriteAllBytes(vide, []);
+        using (var connexion = new SqliteConnection(CopieDeLaBase.ChaineDeConnexion(Base, SqliteOpenMode.ReadWrite)))
+        {
+            connexion.Open();
+            Executer(connexion, journal == "-wal" ? "PRAGMA wal_autocheckpoint = 0" : "PRAGMA journal_mode = DELETE");
+            Executer(connexion, "PRAGMA synchronous = OFF");
+            Executer(connexion, "BEGIN IMMEDIATE");
+            Executer(connexion, "UPDATE Candidatures SET Poste = 'Du journal'");
+            if (journal == "-wal")
+            {
+                Executer(connexion, "COMMIT");
+            }
+
+            CopierOuvert(Base + journal, vide + journal);
+        }
+
+        Assert.True(new FileInfo(vide + journal).Length > 0);
+        using (var ecriture = new SqliteConnection(CopieDeLaBase.ChaineDeConnexion(vide, SqliteOpenMode.ReadWrite)))
+        {
+            ecriture.Open();
+            Executer(ecriture, "CREATE TABLE Temoin (Id INTEGER PRIMARY KEY)");
+        }
+
+        Assert.Equal("Temoin", Lire(vide, "SELECT group_concat(name) FROM sqlite_master"));
+        Assert.Equal("ok", Lire(vide, "PRAGMA integrity_check"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Une_base_reapparue_n_est_jamais_remplacee_ni_ses_journaux_effaces(bool justeAvantLeRenommage)
+    {
+        var reapparue = Path.Combine(_dossier, "reapparue.db");
+        void Reapparaitre()
+        {
+            File.WriteAllText(reapparue, "la base retrouvée");
+            File.WriteAllText(reapparue + "-wal", "son journal");
+        }
+
+        if (!justeAvantLeRenommage)
+        {
+            Reapparaitre();
+        }
+
+        await Assert.ThrowsAsync<IOException>(() => CopieDeLaBase.PrendreLaPlaceDUneBaseAbsenteAsync(Source, reapparue, justeAvantLeRenommage ? Reapparaitre : null));
+
+        Assert.Equal("la base retrouvée", await File.ReadAllTextAsync(reapparue, TestContext.Current.CancellationToken));
+        Assert.Equal("son journal", await File.ReadAllTextAsync(reapparue + "-wal", TestContext.Current.CancellationToken));
+        Assert.Equal("300", Compter(Source));
+    }
+
+    [Fact]
+    public async Task Un_fichier_tenu_un_instant_n_empeche_pas_la_copie_de_prendre_la_place_d_une_base_absente()
+    {
+        // Comme un antivirus : le journal orphelin tenu avant son effacement, puis la copie tenue avant son renommage.
+        var absente = Path.Combine(_dossier, "absente.db");
+        await File.WriteAllTextAsync(absente + "-wal", "journal orphelin", TestContext.Current.CancellationToken);
+        var journalTenu = new FileStream(absente + "-wal", FileMode.Open, FileAccess.Read, FileShare.Read);
+        var lacheLeJournal = LacherApresUnInstantAsync(journalTenu);
+        Task? lacheLaCopie = null;
+
+        await CopieDeLaBase.PrendreLaPlaceDUneBaseAbsenteAsync(Source, absente, () =>
+            lacheLaCopie = LacherApresUnInstantAsync(new FileStream(Source, FileMode.Open, FileAccess.Read, FileShare.Read)));
+
+        await lacheLeJournal;
+        await lacheLaCopie!;
+        Assert.Equal("300", Compter(absente));
+
+        static async Task LacherApresUnInstantAsync(FileStream tenu)
+        {
+            await Task.Delay(200, CancellationToken.None);
+            await tenu.DisposeAsync();
+        }
     }
 
     [Theory]

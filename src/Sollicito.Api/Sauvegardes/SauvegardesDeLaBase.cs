@@ -15,6 +15,8 @@ namespace Sollicito.Api.Sauvegardes;
 /// peut y écrire.</item>
 /// <item>Un dossier choisi qui manque n'est jamais recréé, et aucune copie ne part ailleurs : l'état le dit, jusqu'à la
 /// prochaine copie réussie. Seul le dossier par défaut, dans le dossier de données, se crée au besoin.</item>
+/// <item>Une base sans aucune donnée ne remplace ni n'efface aucune copie du jour de cette installation (ADR-0025) : elle
+/// vient d'une base disparue, ou d'une réinstallation. Sans aucune copie, elle fait la sienne.</item>
 /// <item>Les copies, les choix et la lecture du dossier passent un à un. L'état se tient en mémoire : le lire ne touche
 /// pas au dossier.</item>
 /// <item>Les journaux ne citent aucun chemin, ni celui d'un dossier, ni celui d'une copie : seulement ce qui s'est passé,
@@ -46,6 +48,7 @@ public sealed partial class SauvegardesDeLaBase
     private bool _reglageIllisible;
     private DateTime? _derniereCopie;
     private EchecDUneCopie? _echec;
+    private bool _gardeesTellesQuelles;
 
     // L'état publié, remplacé d'un bloc : sa lecture ne prend aucun verrou.
     private EtatDesSauvegardes _etat;
@@ -68,6 +71,7 @@ public sealed partial class SauvegardesDeLaBase
             Copies: [],
             ReglageIllisible: false,
             Echec: null,
+            CopiesGardeesTellesQuelles: false,
             Verifie: false);
     }
 
@@ -251,10 +255,12 @@ public sealed partial class SauvegardesDeLaBase
     // L'instant de la copie se relit sur son fichier, quand l'état se publie.
     private void ReussirLaCopie() => _echec = null;
 
-    // La copie du jour dans ce dossier, puis la rotation ; le motif de l'échec, ou rien si elle a réussi.
+    // La copie du jour dans ce dossier, puis la rotation ; le motif de l'échec, ou rien si elle a réussi. Une base sans aucune
+    // donnée laisse les copies du dossier telles quelles, et c'est une réussite.
     private async Task<MotifDEchec?> EssayerDeCopierAsync(string dossier, CancellationToken annulation)
     {
         string nomDuJour;
+        _gardeesTellesQuelles = false;
         try
         {
             if (string.Equals(dossier, _base.DossierDesSauvegardes, StringComparison.OrdinalIgnoreCase))
@@ -270,7 +276,19 @@ public sealed partial class SauvegardesDeLaBase
 
             await CopiesVerifiees.RetirerLesProvisoiresAsync(dossier, nom => NomsDesCopies.EstUnProvisoireDe(nom, _installation));
             nomDuJour = NomsDesCopies.DuJour(_installation, Aujourdhui);
-            await CopiesVerifiees.EcrireAsync(_base.Fichier, Path.Combine(dossier, nomDuJour), annulation);
+            // Lue sur la copie, un instantané de la base : une donnée enregistrée entre-temps ne se perdrait pas. L'avoir
+            // écrite et vérifiée prouve aussi qu'on peut écrire dans le dossier, qu'un choix adopte alors.
+            var enPlace = await CopiesVerifiees.EcrireAsync(
+                _base.Fichier,
+                Path.Combine(dossier, nomDuJour),
+                annulation,
+                renoncer: async (copie, jeton) => GardeDesCopiesDuJour(dossier) && await CopieDeLaBase.EstSansDonneeAsync(copie, jeton));
+            if (!enPlace)
+            {
+                _gardeesTellesQuelles = true;
+                CopiesGardeesTellesQuelles(_journal);
+                return null;
+            }
         }
         catch (Exception erreur) when (erreur is not OperationCanceledException)
         {
@@ -296,6 +314,10 @@ public sealed partial class SauvegardesDeLaBase
         CopieFaite(_journal, effacees);
         return null;
     }
+
+    // Un dossier qui ne se liste pas en garde peut-être.
+    private bool GardeDesCopiesDuJour(string dossier) =>
+        LireLesNoms(dossier) is not { } noms || PlanDesCopies.CopiesDuJour(noms, _installation).Count > 0;
 
     // Lit le réglage du dossier une fois, au premier usage.
     private void Charger()
@@ -326,8 +348,8 @@ public sealed partial class SauvegardesDeLaBase
             StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Les copies que Sollicito peut proposer quand sa base ne s'ouvre plus (#96, ADR-0024), de la plus récente à la plus
-    /// ancienne, relues sur le disque sans rien écrire ni copier ; et si le dossier choisi, ou le réglage qui le nomme, n'a
+    /// Les copies que Sollicito peut proposer quand sa base ne s'ouvre plus (#96, ADR-0024) ou a disparu (ADR-0025), de la
+    /// plus récente à la plus ancienne, relues sur le disque sans rien écrire ni copier ; et si le dossier choisi, ou le réglage qui le nomme, n'a
     /// pas pu se lire. Seulement les copies de cette installation : sur un dossier partagé, la plus récente peut être celle
     /// d'un autre poste. Une copie d'avant ne dit pas son installation dans son nom : seules comptent celles du dossier par
     /// défaut, où cette installation écrit les siennes.
@@ -522,6 +544,7 @@ public sealed partial class SauvegardesDeLaBase
             copies,
             _reglageIllisible,
             _echec,
+            _gardeesTellesQuelles,
             Verifie: true);
         Volatile.Write(ref _etat, etat);
         return etat;
@@ -595,6 +618,9 @@ public sealed partial class SauvegardesDeLaBase
 
     [LoggerMessage(EventId = 30, Level = LogLevel.Information, Message = "Copie du jour faite ; {Effacees} copie(s) ancienne(s) effacée(s) par la rotation.")]
     private static partial void CopieFaite(ILogger journal, int effacees);
+
+    [LoggerMessage(EventId = 29, Level = LogLevel.Information, Message = "La base ne porte aucune donnée : les copies du jour gardées restent telles quelles.")]
+    private static partial void CopiesGardeesTellesQuelles(ILogger journal);
 
     [LoggerMessage(EventId = 31, Level = LogLevel.Warning, Message = "Copie du jour manquée ({Motif}).")]
     private static partial void CopieManquee(ILogger journal, string motif);

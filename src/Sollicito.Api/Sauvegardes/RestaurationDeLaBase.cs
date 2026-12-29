@@ -19,6 +19,8 @@ namespace Sollicito.Api.Sauvegardes;
 /// <item>la copie de travail remplace le contenu de la base par l'API de sauvegarde de SQLite, en une transaction ;</item>
 /// <item>la porte se rouvre, et l'état des sauvegardes se republie.</item>
 /// </list>
+/// Au lancement, quand la base a disparu (ADR-0025), il n'y a ni copie d'avant ni remplacement : la copie de travail prend
+/// la place de la base, par un seul renommage.
 /// Un échec, à toute étape, laisse la base telle qu'avant. Les journaux ne disent que l'étape, le motif et le type d'une
 /// erreur : ni chemin, ni nom de copie, ni donnée.
 /// </summary>
@@ -81,23 +83,31 @@ public sealed partial class RestaurationDeLaBase(
     }
 
     /// <summary>
-    /// Cherche la copie à proposer au lancement, quand la base est abîmée et ne s'ouvre plus (#96, ADR-0024) : de la plus
-    /// récente à la plus ancienne, chacune se recopie et se vérifie comme pour une restauration, jusqu'à la première saine.
-    /// Une copie abîmée, étrangère, plus récente que l'exe, disparue ou illisible se passe. Ni la base ni les copies ne
-    /// s'écrivent. Ne se demande que sur l'API qui n'a pas démarré : son verrou du dossier tient encore, et aucune copie
-    /// automatique ne tourne. Ne lève rien d'autre que l'annulation.
+    /// Cherche la copie à proposer au lancement, quand la base est abîmée et ne s'ouvre plus (#96, ADR-0024), ou qu'elle a
+    /// disparu (ADR-0025) : de la plus récente à la plus ancienne, chacune se recopie et se vérifie comme pour une
+    /// restauration, jusqu'à la première saine. Une copie abîmée, étrangère, plus récente que l'exe, disparue ou illisible se
+    /// passe. Ni la base ni les copies ne s'écrivent. Devant une base disparue, une copie sans aucune donnée se passe aussi :
+    /// elle ne rendrait rien, et en cacherait une plus ancienne qui porte le suivi. Ne se demande que sur l'API qui n'a pas
+    /// démarré : son verrou du dossier tient encore, et aucune copie automatique ne tourne. Ne lève rien d'autre que
+    /// l'annulation.
     /// </summary>
-    public async Task<RechercheDUneCopie> ChercherUneCopieAsync(CancellationToken annulation)
+    public async Task<RechercheDUneCopie> ChercherUneCopieAsync(EtatDeLaBase etat, CancellationToken annulation)
     {
         var (copies, dossierChoisiIllisible) = await sauvegardes.CopiesAProposerAuLancementAsync(annulation);
         var nonLues = false;
         foreach (var copie in copies)
         {
-            var demande = new DemandeDeRestauration(copie.Id, copie.Nom, copie.Lieu, copie.Sorte, copie.FaiteLe, EtatDeLaBase.Abimee);
+            var demande = new DemandeDeRestauration(copie.Id, copie.Nom, copie.Lieu, copie.Sorte, copie.FaiteLe, etat);
             var copieDeTravail = Path.Combine(dossier.Chemin, RestesDUnArret.NomDUneCopieARestaurer());
             try
             {
                 var (verdict, arret) = await RecopierEtVerifierAsync(demande, copieDeTravail, annulation);
+                if (verdict is not null && etat == EtatDeLaBase.Absente && await CopieDeLaBase.EstSansDonneeAsync(copieDeTravail, annulation))
+                {
+                    CopieSansDonneePassee(journal);
+                    continue;
+                }
+
                 if (verdict is not null)
                 {
                     CopieProposee(journal, copie.Sorte);
@@ -105,7 +115,17 @@ public sealed partial class RestaurationDeLaBase(
                 }
 
                 CopiePassee(journal, arret!.Value);
-                nonLues |= arret == IssueDeLaRestauration.Impossible;
+                // Base disparue, « Restaurer » peut être le bouton par défaut : une copie partie ou réécrite entre la liste et sa
+                // lecture, une clé débranchée par exemple, compte alors comme non lue (ADR-0025).
+                nonLues |= arret == IssueDeLaRestauration.Impossible
+                    || (etat == EtatDeLaBase.Absente && arret is IssueDeLaRestauration.Introuvable or IssueDeLaRestauration.Changee);
+            }
+            catch (SqliteException erreur)
+            {
+                // Vérifiée, la copie de travail ne se relit plus : on ne sait pas si elle porte une donnée.
+                RestaurationImpossible(journal, "CopieDeTravail", erreur.GetType().Name);
+                CopiePassee(journal, IssueDeLaRestauration.Impossible);
+                nonLues = true;
             }
             finally
             {
@@ -219,7 +239,9 @@ public sealed partial class RestaurationDeLaBase(
                 // Le texte relu d'un premier jet (#47) désigne une relance de la base d'avant : il ne s'ouvre plus.
                 relus.Vider();
                 etapes.Atteinte(EtapeDeLaRestauration.PorteFermee);
-                return await CopierPuisRemplacerAsync(demande, copieDeTravail, verdict, annulation);
+                return demande.EtatDeLaBase == EtatDeLaBase.Absente
+                    ? await PrendreLaPlaceAsync(demande, copieDeTravail, verdict)
+                    : await CopierPuisRemplacerAsync(demande, copieDeTravail, verdict, annulation);
             }
             finally
             {
@@ -230,6 +252,24 @@ public sealed partial class RestaurationDeLaBase(
         {
             await CopiesVerifiees.EffacerAsync(copieDeTravail);
         }
+    }
+
+    // Porte fermée, base absente : la copie de travail en prend la place. Le lancement qui suit la met en mode WAL.
+    private async Task<IssueDeLaRestauration> PrendreLaPlaceAsync(DemandeDeRestauration demande, string copieDeTravail, VerdictDUneCopie verdict)
+    {
+        try
+        {
+            await CopieDeLaBase.PrendreLaPlaceDUneBaseAbsenteAsync(copieDeTravail, dossier.Fichier, () => etapes.Atteinte(EtapeDeLaRestauration.PendantLeRemplacement));
+        }
+        catch (Exception erreur) when (erreur is IOException or UnauthorizedAccessException)
+        {
+            RestaurationImpossible(journal, "Remplacement", erreur.GetType().Name);
+            return IssueDeLaRestauration.Impossible;
+        }
+
+        etapes.Atteinte(EtapeDeLaRestauration.BaseRemplacee);
+        RestaurationFaite(journal, demande.Sorte, verdict.MigrationsAppliquees);
+        return IssueDeLaRestauration.Restauree;
     }
 
     // Porte fermée : l'état de la base, la copie d'avant, puis le remplacement.
@@ -355,13 +395,16 @@ public sealed partial class RestaurationDeLaBase(
     [LoggerMessage(EventId = 58, Level = LogLevel.Information, Message = "Copie d'avant la restauration : une copie brute garde déjà cette base, aucune autre ne s'écrit.")]
     private static partial void CopieBruteDejaGardee(ILogger journal);
 
-    [LoggerMessage(EventId = 55, Level = LogLevel.Information, Message = "Base abîmée : une copie qui se vérifie se propose ({Sorte}).")]
+    [LoggerMessage(EventId = 55, Level = LogLevel.Information, Message = "Restauration au lancement : une copie qui se vérifie se propose ({Sorte}).")]
     private static partial void CopieProposee(ILogger journal, SorteDeCopie sorte);
 
-    [LoggerMessage(EventId = 56, Level = LogLevel.Warning, Message = "Base abîmée : une copie ne peut pas se proposer ({Motif}), la suivante s'essaie.")]
+    [LoggerMessage(EventId = 56, Level = LogLevel.Warning, Message = "Restauration au lancement : une copie ne peut pas se proposer ({Motif}), la suivante s'essaie.")]
     private static partial void CopiePassee(ILogger journal, IssueDeLaRestauration motif);
 
-    [LoggerMessage(EventId = 57, Level = LogLevel.Error, Message = "Base abîmée : aucune copie utilisable, sur {Copies} essayée(s).")]
+    [LoggerMessage(EventId = 59, Level = LogLevel.Information, Message = "Restauration au lancement : une copie sans aucune donnée ne se propose pas, la suivante s'essaie.")]
+    private static partial void CopieSansDonneePassee(ILogger journal);
+
+    [LoggerMessage(EventId = 57, Level = LogLevel.Error, Message = "Restauration au lancement : aucune copie utilisable, sur {Copies} essayée(s).")]
     private static partial void AucuneCopieAProposer(ILogger journal, int copies);
 
     [LoggerMessage(EventId = 54, Level = LogLevel.Warning, Message = "Base restaurée, mais pas remise en mode WAL ({TypeDErreur}) : le lancement suivant l'y remettra.")]

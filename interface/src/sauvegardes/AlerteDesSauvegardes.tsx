@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ClientDeLApi, EtatDesSauvegardes } from "../api/clientDeLApi.ts";
-import { ANNONCE_DE_LA_COPIE, texteDeLAlerte } from "./affichage.ts";
+import { annonceDeLaCopie, texteDeLAlerte } from "./affichage.ts";
 
 /** Le délai entre deux lectures de l'état, tant que la vérification du lancement n'est pas faite. */
 export const DELAI_DE_RELECTURE_EN_MS = 1_000;
@@ -88,7 +88,7 @@ export function AlerteDesSauvegardes({
       essaisReussis.current += 1;
       etatLePlusRecent.current = apres;
       setEtat(apres);
-      setAnnonce(texteDeLAlerte(apres) === undefined ? { texte: ANNONCE_DE_LA_COPIE, sous: undefined } : undefined);
+      setAnnonce(texteDeLAlerte(apres) === undefined ? { texte: annonceDeLaCopie(apres), sous: undefined } : undefined);
     } catch {
       // Sous l'alerte de l'état le plus récent : une relecture a pu la changer pendant que l'essai attendait, jusque dans
       // le même tour. Partie entre-temps, elle ne laisse rien à réessayer, et le message ne reste pas seul.

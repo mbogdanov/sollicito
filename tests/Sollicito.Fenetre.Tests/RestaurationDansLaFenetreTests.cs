@@ -133,6 +133,51 @@ public sealed class RestaurationDansLaFenetreTests
             question.Texte);
     }
 
+    // Les textes d'une base disparue (ADR-0025), écrits ici en entier.
+    [Theory]
+    [InlineData(false, false, "")]
+    [InlineData(true, false, "\n\nUne copie plus récente n'a pas pu être lue. Pour réessayer, fermez Sollicito, puis relancez-le.")]
+    [InlineData(false, true, "\n\nLe dossier que vous avez choisi pour vos sauvegardes n'a pas pu être lu : une copie plus récente s'y trouve peut-être. Pour l'utiliser, fermez Sollicito, rebranchez son support, puis relancez-le.")]
+    [InlineData(true, true, "\n\nUne copie plus récente n'a pas pu être lue. Pour réessayer, fermez Sollicito, puis relancez-le.\n\nLe dossier que vous avez choisi pour vos sauvegardes n'a pas pu être lu : une copie plus récente s'y trouve peut-être. Pour l'utiliser, fermez Sollicito, rebranchez son support, puis relancez-le.")]
+    public void La_question_d_une_base_disparue_dit_la_date_ce_qui_est_perdu_et_ce_qui_reste(bool copiePlusRecenteNonLue, bool dossierChoisiIllisible, string ajout)
+    {
+        var question = TextesDeLaRestauration.QuestionSansBase(Demande(SorteDeCopie.DuJour, EtatDeLaBase.Absente), Bruxelles, copiePlusRecenteNonLue, dossierChoisiIllisible);
+
+        Assert.Equal("Votre base a disparu. Restaurer la copie du 18 novembre 2026 à 21:04 ?", question.Titre);
+        Assert.Equal(
+            "Le fichier de votre base n'est plus là. Sollicito peut la refaire à partir de cette copie, la plus récente qui soit utilisable : ce que vous avez saisi ou modifié depuis est perdu. Sinon, il s'ouvre avec une base vide, et vos copies ne changent pas tant que vous n'y enregistrez rien."
+            + ajout,
+            question.Texte);
+        Assert.Equal(("Restaurer", "Ouvrir une base vide"), (TextesDeLaRestauration.BoutonRestaurer, TextesDeLaRestauration.BoutonBaseVide));
+    }
+
+    [Theory]
+    [InlineData(false, true, "Le fichier de votre base n'est plus là, et le dossier que vous avez choisi pour vos sauvegardes n'a pas pu être lu. Pour réessayer, fermez Sollicito, rebranchez son support, puis relancez-le. Sinon, il s'ouvre avec une base vide, et vos copies ne changent pas tant que vous n'y enregistrez rien.")]
+    // Le dossier choisi passe d'abord : c'est là que la copie la plus récente se trouve peut-être.
+    [InlineData(true, true, "Le fichier de votre base n'est plus là, et le dossier que vous avez choisi pour vos sauvegardes n'a pas pu être lu. Pour réessayer, fermez Sollicito, rebranchez son support, puis relancez-le. Sinon, il s'ouvre avec une base vide, et vos copies ne changent pas tant que vous n'y enregistrez rien.")]
+    [InlineData(true, false, "Le fichier de votre base n'est plus là, et vos sauvegardes n'ont pas pu être lues. Pour réessayer, fermez Sollicito, libérez de la place si le disque est plein, puis relancez-le. Sinon, il s'ouvre avec une base vide, et vos copies ne changent pas tant que vous n'y enregistrez rien.")]
+    [InlineData(false, false, "Le fichier de votre base n'est plus là, et Sollicito n'a trouvé aucune sauvegarde utilisable. Il peut s'ouvrir avec une base vide : vos copies ne changent pas tant que vous n'y enregistrez rien.")]
+    public void La_question_d_une_base_disparue_sans_copie_dit_pourquoi_et_ce_qui_reste(bool copiesNonLues, bool dossierChoisiIllisible, string texte)
+    {
+        Assert.Equal(new QuestionDeRestauration("Votre base a disparu", texte), TextesDeLaRestauration.QuestionSansCopie(copiesNonLues, dossierChoisiIllisible));
+        Assert.Equal("Fermer Sollicito", TextesDeLaRestauration.BoutonFermer);
+    }
+
+    // Le dialogue de la version publiée, sans l'afficher : ses boutons, et celui que choisit la touche Entrée.
+    [Theory]
+    [InlineData(true, false, "Restaurer|Ouvrir une base vide", "Restaurer")]
+    [InlineData(true, true, "Restaurer|Ouvrir une base vide|Fermer Sollicito", "Fermer Sollicito")]
+    [InlineData(false, true, "Fermer Sollicito|Ouvrir une base vide", "Fermer Sollicito")]
+    public void Le_dialogue_d_une_base_disparue_a_ses_boutons_et_celui_par_defaut(bool avecUneCopie, bool fermerParDefaut, string boutons, string parDefaut)
+    {
+        var page = ConfirmationParLeDialogue.PageSansBase(new QuestionDeRestauration("Titre", "Texte"), avecUneCopie, fermerParDefaut);
+
+        Assert.Equal(boutons, string.Join('|', page.Buttons.Select(bouton => bouton.Text)));
+        Assert.Equal(parDefaut, page.DefaultButton?.Text);
+        Assert.True(page.AllowCancel);
+        Assert.Equal(("Titre", "Texte"), (page.Heading, page.Text));
+    }
+
     [Fact]
     public void La_date_s_ecrit_en_francais_a_l_heure_du_poste_premier_du_mois_compris()
     {
