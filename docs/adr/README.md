@@ -28,7 +28,7 @@ Chaque décision d'architecture qui compte est consignée ici, avec son contexte
 | [0022](0022-import-du-suivi-career-ops.md) | Import du suivi de career-ops : le tableau seul, quatre colonnes, des statuts rejoués par les passages permis, un doublon sur des champs déjà en base | Acceptée ; précise 0001 (D10), 0004, 0005 et 0015 ; textes de l'écran validés mot pour mot par le mainteneur | 2026-12-08 |
 | [0023](0023-notification-d-une-relance-echue.md) | La notification d'une relance échue : par l'hôte, un nombre sans nom, une fois par jour, un quatrième réglage | Acceptée ; précise 0001 (D8), 0003, 0004, 0008 et 0011 ; « aucune notification au lancement » et textes de l'écran validés mot pour mot par le mainteneur | 2026-12-15 |
 | [0024](0024-restauration-au-lancement.md) | Une base qui ne s'ouvre plus : la restauration proposée au lancement, une seule copie, un seul nouveau démarrage | Acceptée ; précise 0003, 0008 et 0012 ; étendue à une base disparue par 0025 ; choix et textes de l'écran validés mot pour mot par le mainteneur | 2026-12-22 |
-| [0025](0025-base-vide-ou-disparue.md) | Une base sans donnée n'efface aucune sauvegarde, et une base disparue se demande au lancement | Acceptée ; précise 0008, 0012 et 0024 ; textes de l'écran à valider par le mainteneur | 2026-12-28 |
+| [0025](0025-base-vide-ou-disparue.md) | Une base sans donnée n'efface aucune sauvegarde, et une base disparue se demande au lancement | Acceptée ; précise 0008, 0012 et 0024 ; choix et textes de l'écran validés mot pour mot par le mainteneur | 2026-12-28 |
 
 ## Format
 

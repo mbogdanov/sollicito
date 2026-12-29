@@ -1,6 +1,6 @@
 # ADR-0025 : une base sans donnée n'efface aucune sauvegarde, et une base disparue se demande au lancement
 
-- **Statut** : acceptée ; la mise en place par un seul renommage, d'une base absente seulement, et la question posée même sans copie utilisable, décidées par le pilote le 2026-12-28 ; **le bouton par défaut, la question sans copie utilisable et les textes de l'écran restent à valider par le mainteneur**
+- **Statut** : acceptée ; la mise en place par un seul renommage, d'une base absente seulement, et la question posée même sans copie utilisable, décidées par le pilote le 2026-12-28 ; le bouton par défaut, la question sans copie utilisable et les textes de l'écran validés mot pour mot par le mainteneur le 2026-12-29
 - **Date** : 2026-12-28
 - **Précise** : [ADR-0008](0008-sauvegardes-de-la-base.md) (la copie du jour et la rotation d'une base vide, l'adoption d'un dossier choisi, une base neuve au lancement) ; [ADR-0012](0012-restauration-d-une-sauvegarde.md) (le renommage, écarté pour une base présente, retenu pour une base absente) ; [ADR-0024](0024-restauration-au-lancement.md) (la question du lancement, étendue à une base disparue, et « Repartir d'une base vide »)
 
